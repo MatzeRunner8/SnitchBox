@@ -8,7 +8,7 @@ using SnitchBox.Core;
 namespace SnitchBox;
 
 /// <summary>Die Ländertabelle für die Karte der Routenverfolgung: „IP to Country Lite“ von DB-IP (CC BY 4.0, db-ip.com).
-/// SnitchBox lädt sie nur auf Wunsch herunter (rund 4 MB) und legt sie im Datenordner ab, der nur für Administratoren
+/// SnitchBox lädt sie nur auf Wunsch herunter (rund 9 MB) und legt sie im Datenordner ab, der nur für Administratoren
 /// beschreibbar ist; danach geschieht jede Zuordnung auf diesem PC – keine Adresse wird an einen Dienst geschickt.</summary>
 internal static class GeoData
 {

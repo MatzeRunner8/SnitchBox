@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "Пробы с ограниченным временем жизни (ICMP, как tracert); три на хоп. «*» = нет ответа.",
  "No router with a public address and known country – nothing to show on the map.": "Нет маршрутизатора с публичным адресом и известной страной — на карте нечего показать.",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "Страны по регистрации адресов: маршрутизаторы крупных сетей часто находятся в другом месте. Частные маршрутизаторы (например, 192.168.x.x) на карте не показаны.",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Для карты SnitchBox нужна таблица стран: «IP to Country Lite» от DB-IP (около 4 МБ, лицензия CC BY 4.0).\n\nОна загружается один раз с download.db-ip.com и хранится на этом ПК. Никакие адреса не передаются — страну каждого маршрутизатора SnitchBox определяет здесь.\n\nЗагрузить сейчас?",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "Загрузить актуальную таблицу стран с download.db-ip.com (около 4 МБ)? DB-IP обновляет её каждый месяц.",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Для карты SnitchBox нужна таблица стран: «IP to Country Lite» от DB-IP (около 9 МБ, лицензия CC BY 4.0).\n\nОна загружается один раз с download.db-ip.com и хранится на этом ПК. Никакие адреса не передаются — страну каждого маршрутизатора SnitchBox определяет здесь.\n\nЗагрузить сейчас?",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "Загрузить актуальную таблицу стран с download.db-ip.com (около 9 МБ)? DB-IP обновляет её каждый месяц.",
  "Downloading the country table from DB-IP…": "Загрузка таблицы стран из DB-IP…",
  "Countries: as of {0}": "Страны: данные за {0}",
  "The download of the country table timed out.": "Истекло время загрузки таблицы стран.",
@@ -486,7 +486,7 @@
  "Destinations": "Цели",
  "Double-click: show in the list": "Двойной щелчок: показать в списке",
  "Download Country Table…": "Загрузить таблицу стран…",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Для карты SnitchBox нужна таблица стран от DB-IP (около 4 МБ, лицензия CC BY 4.0). Затем страны определяются на этом ПК.",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Для карты SnitchBox нужна таблица стран от DB-IP (около 9 МБ, лицензия CC BY 4.0). Затем страны определяются на этом ПК.",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "Журнал за последние дни: {0}, в том числе после перезапуска. ↓ получено, ↑ отправлено; в скобках текущая скорость.",
  "Keep the Network Monitor history": "Хранить журнал сетевого монитора",
  "No country table": "Нет таблицы стран",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "активных сейчас стран: {0}",
  "{0} remotes · last {1}": "Удаленных узлов: {0} · последнее в {1}",
  "Data volume from the history only": "Только объём данных из журнала",
- "Data volume per day, programs found, {0} days": "Объём данных по дням, найденные программы, дней: {0}"
+ "Data volume per day, programs found, {0} days": "Объём данных по дням, найденные программы, дней: {0}",
+ "Store package": "пакет Store"
 }

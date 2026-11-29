@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "Sondes à durée de vie limitée (ICMP, comme tracert) ; trois par saut. « * » = pas de réponse.",
  "No router with a public address and known country – nothing to show on the map.": "Aucun routeur avec adresse publique et pays connu – rien à afficher sur la carte.",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "Pays selon l’enregistrement des adresses : les routeurs des grands réseaux se trouvent souvent ailleurs. Les routeurs privés (p. ex. 192.168.x.x) n’apparaissent pas sur la carte.",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Pour la carte, SnitchBox a besoin d’une table des pays : « IP to Country Lite » de DB-IP (environ 4 Mo, licence CC BY 4.0).\n\nElle est téléchargée une fois depuis download.db-ip.com et enregistrée sur ce PC. Aucune adresse n’est transmise – SnitchBox détermine ici même le pays de chaque routeur.\n\nTélécharger maintenant ?",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "Télécharger la table des pays actuelle depuis download.db-ip.com (environ 4 Mo) ? DB-IP la renouvelle chaque mois.",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Pour la carte, SnitchBox a besoin d’une table des pays : « IP to Country Lite » de DB-IP (environ 9 Mo, licence CC BY 4.0).\n\nElle est téléchargée une fois depuis download.db-ip.com et enregistrée sur ce PC. Aucune adresse n’est transmise – SnitchBox détermine ici même le pays de chaque routeur.\n\nTélécharger maintenant ?",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "Télécharger la table des pays actuelle depuis download.db-ip.com (environ 9 Mo) ? DB-IP la renouvelle chaque mois.",
  "Downloading the country table from DB-IP…": "Téléchargement de la table des pays de DB-IP…",
  "Countries: as of {0}": "Pays : données de {0}",
  "The download of the country table timed out.": "Le téléchargement de la table des pays a expiré.",
@@ -486,7 +486,7 @@
  "Destinations": "Destinations",
  "Double-click: show in the list": "Double-clic : afficher dans la liste",
  "Download Country Table…": "Télécharger la table des pays…",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Pour la carte, SnitchBox a besoin de la table des pays de DB-IP (environ 4 Mo, licence CC BY 4.0). Les pays sont ensuite déterminés sur ce PC.",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Pour la carte, SnitchBox a besoin de la table des pays de DB-IP (environ 9 Mo, licence CC BY 4.0). Les pays sont ensuite déterminés sur ce PC.",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "Historique des {0} derniers jours, même après un redémarrage. ↓ reçu, ↑ envoyé ; entre parenthèses, le débit actuel.",
  "Keep the Network Monitor history": "Conserver l’historique du Moniteur réseau",
  "No country table": "Pas de table des pays",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "{0} pays actifs en ce moment",
  "{0} remotes · last {1}": "{0} hôtes distants · dernière activité {1}",
  "Data volume from the history only": "Volume de données de l’historique uniquement",
- "Data volume per day, programs found, {0} days": "Volume de données par jour, programmes trouvés, {0} jours"
+ "Data volume per day, programs found, {0} days": "Volume de données par jour, programmes trouvés, {0} jours",
+ "Store package": "paquet Store"
 }

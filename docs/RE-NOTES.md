@@ -609,6 +609,29 @@ User feedback with a screenshot (175 %, narrow window): the header had no room, 
 section buttons after “Settings” – there is room even in the smallest window (900 px, longest language Russian), so it is always visible.
 The fallback logic of build 44 is gone; the header is back to its build 43 state.
 
+## Build 46 – test in a VM, QUIC attribution, Store signatures, new screenshots
+User request: test SnitchBox in a VM and take screenshots for GitHub (English and German). Tested in a Hyper-V VM (Windows 11 26300,
+network through the “Default Switch”), driven by PowerShell Direct and UI Automation in the signed-in session: installer including the
+.NET runtime download (12 s), welcome question, Alert Mode with real alerts (Chrome, Edge, curl, Google Updater, WinGet, Widgets …),
+update while the app runs (confirmation, 2 s, restart), history across update, sign-out and reboot (saved at shutdown, 226–308 rows
+loaded), autostart, the private\ folder readable only by SYSTEM and administrators, “Clear History” with confirmation, country table
+download, world map, trace route through the VM’s NAT, English UI after switching the Windows language.
+- **Bug found and fixed – QUIC slipped past the rules as “System”:** Windows reports socket events of some UDP (and TCP) sockets from
+  kernel context with PID 4. SnitchBox therefore took Chrome’s QUIC connections (UDP 443) for “System” – and the factory rule “System may
+  connect to any server” let them through, even with Chrome denied; their data volume was also counted for “System” (so was the curl
+  download). Now PID 4 from an event no longer overwrites a known owner, and before deciding as well as when counting, Windows’ port table
+  has to confirm “System” (real System sockets such as NetBIOS are listed there under PID 4 too). Checked in the VM: Chrome’s QUIC now
+  prompts and counts for Chrome.
+- **False alarm fixed – Store apps “not signed”:** files from Store packages (C:\Program Files\WindowsApps) are not signed one by one but
+  through the package. The alert showed e.g. Microsoft’s Widgets as “not signed” with “Located in a Windows folder, but not signed by
+  Microsoft”. New (StorePackage): the publisher from the package’s AppxManifest.xml, only if the publisher ID in the folder name (e.g.
+  8wekyb3d8bbwe) matches it – Windows derives it from a SHA-256 of the publisher; rebuilt and tested against Microsoft’s real IDs. Shown as
+  “✓ Microsoft Corporation – valid signature (Store package)”.
+- Country table: “about 9 MB” instead of “about 4 MB” (DB-IP’s file is now about 8.5 MB).
+- New screenshots for both READMEs (Network Monitor, alert, world map, trace route, rules), English ones on an English Windows.
+- 8 new core tests (449 in total), 1 new text in all 12 languages.
+- Known, not changed: with exactly one remote it says “1 remotes” / “1 Gegenstellen”.
+
 ## Open
 - SNI evaluation with DoH.
 - Deliberately not implemented (user’s decision): protection while SnitchBox is not running (persistent WFP filters at boot time).

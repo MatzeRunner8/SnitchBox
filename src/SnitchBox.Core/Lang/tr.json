@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "Sınırlı yaşam süreli sondalar (ICMP, tracert gibi); atlama başına üç. “*” = yanıt yok.",
  "No router with a public address and known country – nothing to show on the map.": "Genel adresli ve ülkesi bilinen yönlendirici yok – haritada gösterilecek bir şey yok.",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "Ülkeler adres kaydına göredir: büyük ağların yönlendiricileri çoğu zaman başka yerdedir. Özel yönlendiriciler (ör. 192.168.x.x) haritada görünmez.",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Harita için SnitchBox’ın bir ülke tablosuna ihtiyacı var: DB-IP’nin “IP to Country Lite” tablosu (yaklaşık 4 MB, lisans CC BY 4.0).\n\nTablo download.db-ip.com adresinden bir kez indirilir ve bu bilgisayarda saklanır. Hiçbir adres gönderilmez – her yönlendiricinin ülkesini SnitchBox burada belirler.\n\nŞimdi indirilsin mi?",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "Güncel ülke tablosu download.db-ip.com adresinden indirilsin mi (yaklaşık 4 MB)? DB-IP bunu her ay yeniler.",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Harita için SnitchBox’ın bir ülke tablosuna ihtiyacı var: DB-IP’nin “IP to Country Lite” tablosu (yaklaşık 9 MB, lisans CC BY 4.0).\n\nTablo download.db-ip.com adresinden bir kez indirilir ve bu bilgisayarda saklanır. Hiçbir adres gönderilmez – her yönlendiricinin ülkesini SnitchBox burada belirler.\n\nŞimdi indirilsin mi?",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "Güncel ülke tablosu download.db-ip.com adresinden indirilsin mi (yaklaşık 9 MB)? DB-IP bunu her ay yeniler.",
  "Downloading the country table from DB-IP…": "Ülke tablosu DB-IP’den indiriliyor…",
  "Countries: as of {0}": "Ülkeler: {0} itibarıyla",
  "The download of the country table timed out.": "Ülke tablosunun indirilmesi zaman aşımına uğradı.",
@@ -486,7 +486,7 @@
  "Destinations": "Hedefler",
  "Double-click: show in the list": "Çift tıklama: listede göster",
  "Download Country Table…": "Ülke tablosunu indir…",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Harita için SnitchBox’ın DB-IP ülke tablosuna ihtiyacı var (yaklaşık 4 MB, lisans CC BY 4.0). Ülkeler daha sonra bu bilgisayarda belirlenir.",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Harita için SnitchBox’ın DB-IP ülke tablosuna ihtiyacı var (yaklaşık 9 MB, lisans CC BY 4.0). Ülkeler daha sonra bu bilgisayarda belirlenir.",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "Son {0} günün geçmişi, yeniden başlatmadan sonra da. ↓ alınan, ↑ gönderilen; parantez içinde güncel hız.",
  "Keep the Network Monitor history": "Ağ İzleyicisi geçmişini sakla",
  "No country table": "Ülke tablosu yok",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "{0} ülke şu anda etkin",
  "{0} remotes · last {1}": "{0} uzak adres · son {1}",
  "Data volume from the history only": "Yalnızca geçmişten veri miktarı",
- "Data volume per day, programs found, {0} days": "Günlük veri miktarı, bulunan programlar, {0} gün"
+ "Data volume per day, programs found, {0} days": "Günlük veri miktarı, bulunan programlar, {0} gün",
+ "Store package": "Store paketi"
 }

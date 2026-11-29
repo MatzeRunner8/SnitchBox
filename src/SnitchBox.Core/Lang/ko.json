@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "수명이 제한된 프로브 (ICMP, tracert처럼); 홉마다 3개. “*” = 응답 없음.",
  "No router with a public address and known country – nothing to show on the map.": "공인 주소와 알려진 국가를 가진 라우터가 없습니다 – 지도에 표시할 것이 없습니다.",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "국가는 주소 등록 기준입니다: 대규모 네트워크의 라우터는 다른 곳에 있는 경우가 많습니다. 사설 라우터 (예: 192.168.x.x)는 지도에 표시되지 않습니다.",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "지도를 표시하려면 SnitchBox에 국가 테이블이 필요합니다: DB-IP의 “IP to Country Lite” (약 4MB, 라이선스 CC BY 4.0).\n\ndownload.db-ip.com에서 한 번 다운로드하여 이 PC에 저장합니다. 주소는 전송되지 않습니다 – 각 라우터의 국가는 SnitchBox가 이 PC에서 판단합니다.\n\n지금 다운로드할까요?",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "download.db-ip.com에서 최신 국가 테이블을 다운로드할까요 (약 4MB)? DB-IP는 매달 갱신합니다.",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "지도를 표시하려면 SnitchBox에 국가 테이블이 필요합니다: DB-IP의 “IP to Country Lite” (약 9MB, 라이선스 CC BY 4.0).\n\ndownload.db-ip.com에서 한 번 다운로드하여 이 PC에 저장합니다. 주소는 전송되지 않습니다 – 각 라우터의 국가는 SnitchBox가 이 PC에서 판단합니다.\n\n지금 다운로드할까요?",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "download.db-ip.com에서 최신 국가 테이블을 다운로드할까요 (약 9MB)? DB-IP는 매달 갱신합니다.",
  "Downloading the country table from DB-IP…": "DB-IP에서 국가 테이블을 다운로드하는 중…",
  "Countries: as of {0}": "국가: {0} 기준",
  "The download of the country table timed out.": "국가 테이블 다운로드 시간이 초과되었습니다.",
@@ -486,7 +486,7 @@
  "Destinations": "대상",
  "Double-click: show in the list": "두 번 클릭: 목록에 표시",
  "Download Country Table…": "국가 테이블 다운로드…",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "지도를 표시하려면 SnitchBox에 DB-IP의 국가 테이블이 필요합니다 (약 4MB, 라이선스 CC BY 4.0). 그 후 국가는 이 PC에서 확인합니다.",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "지도를 표시하려면 SnitchBox에 DB-IP의 국가 테이블이 필요합니다 (약 9MB, 라이선스 CC BY 4.0). 그 후 국가는 이 PC에서 확인합니다.",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "최근 {0}일의 기록, 다시 시작해도 유지. ↓ 받음, ↑ 보냄; 괄호 안은 현재 속도.",
  "Keep the Network Monitor history": "네트워크 모니터 기록 보관",
  "No country table": "국가 테이블 없음",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "지금 활성인 국가 {0}개",
  "{0} remotes · last {1}": "원격 주소 {0}개 · 마지막 {1}",
  "Data volume from the history only": "기록의 데이터 양만",
- "Data volume per day, programs found, {0} days": "일별 데이터 양, 찾은 프로그램, {0}일"
+ "Data volume per day, programs found, {0} days": "일별 데이터 양, 찾은 프로그램, {0}일",
+ "Store package": "스토어 패키지"
 }

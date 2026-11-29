@@ -5,13 +5,28 @@
 Firewall nach dem Vorbild von Little Snitch (macOS) für Windows 11 x64 – WPF/.NET 10, ohne Installation.
 Sie zeigt, welches Programm sich wohin verbinden will, hält die Verbindung an und lässt dich erlauben oder verbieten.
 
-![SnitchBox-Netzwerkmonitor: Verbindungen je Programm mit Zustand, Gegenstelle, Port und Datenmengen](docs/screenshot-network-monitor.png)
+![SnitchBox-Netzwerkmonitor: Verbindungen je Programm mit Zustand, Gegenstelle, Port und Datenmengen](docs/screenshots/de/network-monitor.png)
 
 **Download:** unter [Releases](../../releases) – `SnitchBox-Setup.exe` (Installer, richtet bei Bedarf die .NET Desktop Runtime 10 ein)
 oder `SnitchBox.exe` (eine Datei, braucht die .NET Desktop Runtime 10). Beide brauchen Administratorrechte und sind nicht signiert
 (Windows SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“).
 
 <a href="https://ko-fi.com/C5H12AP4UV"><img src="src/SnitchBox/kofi.png" alt="Buy me a coffee (Ko-fi)" width="200"></a>
+
+## Bildschirmfotos
+
+<table>
+  <tr>
+    <td align="center" width="38%"><img src="docs/screenshots/de/alert.png" alt="Verbindungswarnung: Google Chrome möchte sich verbinden – Signatur von Windows geprüft, Geltungsbereich und Gültigkeit der Entscheidung"><br><sub>Rückfrage bei jeder neuen Verbindung, die Signatur des Programms prüft Windows</sub></td>
+    <td align="center"><img src="docs/screenshots/de/world-map.png" alt="Netzwerkmonitor mit Live-Weltkarte: Gegenstellen je Land, gerade übertragende Verbindungen kräftig"><br><sub>Live-Weltkarte aller Gegenstellen je Land</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/de/rules.png" alt="Regelliste nach Art gruppiert: Browser und Windows-Programme, Verbote rot"><br><sub>Regeln nach Art gruppiert – Verbote in Rot</sub></td>
+    <td align="center"><img src="docs/screenshots/de/trace-route.png" alt="Wohin sendet Google Chrome? Alle Ziele mit Land, Hops und Datenmenge, Wege auf der Weltkarte"><br><sub>„Wohin sendet dieses Programm?“ – alle Ziele auf einmal verfolgt</sub></td>
+  </tr>
+</table>
+
+<sub>Aufgenommen in einer Test-VM (Windows 11, Build 46).</sub>
 
 ## Funktionen
 
@@ -29,7 +44,7 @@ oder `SnitchBox.exe` (eine Datei, braucht die .NET Desktop Runtime 10). Beide br
   Suchfeld (Programm, Gegenstelle, Adresse, Port, Land, Zustand) und eine Live-Weltkarte aller Gegenstellen je Land
 - „Wohin sendet dieses Programm?“: ein Programm im Netzwerkmonitor wählen und alle seine Ziele auf einmal verfolgen – eine Liste mit
   Land, Hops, Zeit und Datenmenge und alle Wege zusammen auf der Weltkarte (das gewählte Ziel hervorgehoben)
-- Route verfolgen zu jeder Gegenstelle (wie tracert, aber in etwa 2 Sekunden): jeder Hop mit Adresse, Routername und drei Antwortzeiten; auf Wunsch auf einer Weltkarte mit den Ländern der Router – die Ländertabelle (DB-IP, rund 4 MB) wird erst geladen, wenn du die Karte einschaltest; die Länder ermittelt SnitchBox auf dem PC, dafür geht keine Adresse an einen Dienst
+- Route verfolgen zu jeder Gegenstelle (wie tracert, aber in etwa 2 Sekunden): jeder Hop mit Adresse, Routername und drei Antwortzeiten; auf Wunsch auf einer Weltkarte mit den Ländern der Router – die Ländertabelle (DB-IP, rund 9 MB) wird erst geladen, wenn du die Karte einschaltest; die Länder ermittelt SnitchBox auf dem PC, dafür geht keine Adresse an einen Dienst
 - Blocklisten abonnieren (.lsrules, hosts-Dateien, Domainlisten), tägliche Aktualisierung; Import/Export von .lsrules
 - Symbol im Infobereich, Start beim Anmelden über die Aufgabenplanung (ohne UAC-Rückfrage)
 - Solange nicht gefiltert wird (Netzwerkfilter aus oder Treiber läuft nicht), zeigen Infobereich und Taskleiste ein rotes Schild mit weißem Kreuz

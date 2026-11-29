@@ -639,6 +639,29 @@ Rückmeldung des Nutzers mit Bildschirmfoto (175 %, schmales Fenster): In der Ko
 jetzt in der Zeile der Bereichs-Knöpfe hinter „Einstellungen“ – dort ist auch beim kleinsten Fenster (900 px, längste Sprache Russisch)
 Platz, er ist also immer sichtbar. Die Ausweichlogik von Build 44 entfällt; die Kopfzeile ist wieder wie in Build 43.
 
+## Build 46 – Test in einer VM, QUIC-Zuordnung, Store-Signaturen, neue Bildschirmfotos
+Wunsch des Nutzers: SnitchBox in einer VM testen und dabei Bildschirmfotos für GitHub (englisch und deutsch) machen. Getestet in einer
+Hyper-V-VM (Windows 11 26300, Netz über den „Default Switch“), gesteuert per PowerShell Direct und UI Automation in der angemeldeten Sitzung:
+Installer mit Laden der .NET-Laufzeit (12 s), Willkommensfrage, Warnmodus mit echten Rückfragen (Chrome, Edge, curl, Google Updater,
+WinGet, Widgets …), Aktualisieren bei laufender App (Rückfrage, 2 s, Neustart), Verlauf über Update, Abmelden und Neustart (gesichert beim
+Herunterfahren, 226–308 Zeilen geladen), Autostart, Ordner private\ nur für SYSTEM und Administratoren, „Verlauf leeren“ mit Rückfrage,
+Ländertabelle laden, Weltkarte, Route verfolgen durch das NAT der VM, englische Oberfläche nach Wechsel der Windows-Sprache.
+- **Fehler gefunden und behoben – QUIC lief als „System“ an den Regeln vorbei:** Windows meldet Socket-Ereignisse mancher UDP- (und
+  TCP-)Sockets aus dem Kernkontext mit PID 4. SnitchBox hielt Chromes QUIC-Verbindungen (UDP 443) deshalb für „System“ – und die Werksregel
+  „System darf zu jedem Server“ ließ sie durch, auch wenn Chrome verboten war; die Datenmengen landeten ebenfalls bei „System“ (auch der
+  curl-Download). Jetzt überschreibt PID 4 aus einem Ereignis keinen bekannten Besitzer, und vor der Entscheidung wie beim Zählen bestätigt
+  die Port-Tabelle von Windows „System“ erst (echte System-Sockets wie NetBIOS stehen dort ebenfalls unter PID 4). In der VM geprüft: QUIC
+  von Chrome fragt jetzt nach bzw. zählt bei Chrome.
+- **Fehlalarm behoben – Store-Apps „nicht signiert“:** Dateien aus Store-Paketen (C:\Program Files\WindowsApps) sind nicht einzeln
+  signiert, sondern über das Paket. Das Warnfenster zeigte z. B. für die Widgets von Microsoft „nicht signiert“ und „Liegt in einem
+  Windows-Ordner, ist aber nicht von Microsoft signiert“. Neu (StorePackage): Herausgeber aus dem AppxManifest.xml des Pakets, nur wenn
+  die Herausgeber-Kennung im Ordnernamen (z. B. 8wekyb3d8bbwe) zu ihm passt – Windows bildet sie aus SHA-256 des Herausgebers, nachgebaut
+  und an den echten Kennungen von Microsoft getestet. Anzeige: „✓ Microsoft Corporation – Signatur gültig (Store-Paket)“.
+- Ländertabelle: „rund 9 MB“ statt „rund 4 MB“ (die Datei von DB-IP ist inzwischen etwa 8,5 MB groß).
+- Neue Bildschirmfotos für beide READMEs (Netzwerkmonitor, Rückfrage, Weltkarte, Route verfolgen, Regeln), englisch bei englischem Windows.
+- 8 neue Kern-Tests (449 insgesamt), 1 neuer Text in allen 12 Sprachen.
+- Bekannt, nicht geändert: Bei genau einer Gegenstelle steht „1 Gegenstellen“ / „1 remotes“.
+
 ## Offen
 - SNI-Auswertung bei DoH.
 - Bewusst nicht umgesetzt (Entscheidung des Nutzers): Schutz ohne laufendes SnitchBox (dauerhafte WFP-Filter beim Hochfahren).

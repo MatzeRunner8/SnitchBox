@@ -1062,10 +1062,10 @@ public partial class MainWindow : Window
     {
         if (_geoDownloading) return;
         if (MessageBox.Show(this,
-                Loc.T("Für die Karte braucht SnitchBox eine Ländertabelle: „IP to Country Lite“ von DB-IP (rund 4 MB, Lizenz CC BY 4.0).\n\n" +
+                Loc.T("Für die Karte braucht SnitchBox eine Ländertabelle: „IP to Country Lite“ von DB-IP (rund 9 MB, Lizenz CC BY 4.0).\n\n" +
                       "Sie wird einmal von download.db-ip.com geladen und auf diesem PC gespeichert. Dabei werden keine Adressen übertragen – " +
                       "welches Land zu einem Router gehört, ermittelt SnitchBox hier.\n\nJetzt herunterladen?",
-                      "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\n" +
+                      "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\n" +
                       "It is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines " +
                       "the country of each router right here.\n\nDownload now?"),
                 App.Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;

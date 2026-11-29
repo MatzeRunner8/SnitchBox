@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "Sondas com tempo de vida limitado (ICMP, como o tracert); três por salto. “*” = sem resposta.",
  "No router with a public address and known country – nothing to show on the map.": "Nenhum roteador com endereço público e país conhecido – nada para mostrar no mapa.",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "Países conforme o registro dos endereços: roteadores de grandes redes muitas vezes ficam em outro lugar. Roteadores privados (p. ex. 192.168.x.x) não aparecem no mapa.",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Para o mapa, o SnitchBox precisa de uma tabela de países: “IP to Country Lite” da DB-IP (cerca de 4 MB, licença CC BY 4.0).\n\nEla é baixada uma vez de download.db-ip.com e guardada neste PC. Nenhum endereço é enviado – o SnitchBox determina aqui mesmo o país de cada roteador.\n\nBaixar agora?",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "Baixar a tabela de países atual de download.db-ip.com (cerca de 4 MB)? A DB-IP a renova todo mês.",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Para o mapa, o SnitchBox precisa de uma tabela de países: “IP to Country Lite” da DB-IP (cerca de 9 MB, licença CC BY 4.0).\n\nEla é baixada uma vez de download.db-ip.com e guardada neste PC. Nenhum endereço é enviado – o SnitchBox determina aqui mesmo o país de cada roteador.\n\nBaixar agora?",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "Baixar a tabela de países atual de download.db-ip.com (cerca de 9 MB)? A DB-IP a renova todo mês.",
  "Downloading the country table from DB-IP…": "Baixando a tabela de países da DB-IP…",
  "Countries: as of {0}": "Países: dados de {0}",
  "The download of the country table timed out.": "O download da tabela de países excedeu o tempo limite.",
@@ -486,7 +486,7 @@
  "Destinations": "Destinos",
  "Double-click: show in the list": "Clique duplo: mostrar na lista",
  "Download Country Table…": "Baixar tabela de países…",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Para o mapa, o SnitchBox precisa da tabela de países da DB-IP (cerca de 4 MB, licença CC BY 4.0). Depois, os países são determinados neste PC.",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Para o mapa, o SnitchBox precisa da tabela de países da DB-IP (cerca de 9 MB, licença CC BY 4.0). Depois, os países são determinados neste PC.",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "Histórico dos últimos {0} dias, também após reiniciar. ↓ recebido, ↑ enviado; entre parênteses, a taxa atual.",
  "Keep the Network Monitor history": "Manter o histórico do Monitor de rede",
  "No country table": "Sem tabela de países",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "{0} países ativos agora",
  "{0} remotes · last {1}": "{0} endereços remotos · última vez {1}",
  "Data volume from the history only": "Apenas volume de dados do histórico",
- "Data volume per day, programs found, {0} days": "Volume de dados por dia, programas encontrados, {0} dias"
+ "Data volume per day, programs found, {0} days": "Volume de dados por dia, programas encontrados, {0} dias",
+ "Store package": "pacote da Store"
 }

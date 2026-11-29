@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "Sonde con durata limitata (ICMP, come tracert); tre per hop. «*» = nessuna risposta.",
  "No router with a public address and known country – nothing to show on the map.": "Nessun router con indirizzo pubblico e paese noto – niente da mostrare sulla mappa.",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "Paesi secondo la registrazione degli indirizzi: i router delle grandi reti si trovano spesso altrove. I router privati (ad es. 192.168.x.x) non compaiono sulla mappa.",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Per la mappa, SnitchBox ha bisogno di una tabella dei paesi: «IP to Country Lite» di DB-IP (circa 4 MB, licenza CC BY 4.0).\n\nViene scaricata una volta da download.db-ip.com e salvata su questo PC. Nessun indirizzo viene inviato – SnitchBox determina qui il paese di ogni router.\n\nScaricare ora?",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "Scaricare la tabella dei paesi aggiornata da download.db-ip.com (circa 4 MB)? DB-IP la rinnova ogni mese.",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "Per la mappa, SnitchBox ha bisogno di una tabella dei paesi: «IP to Country Lite» di DB-IP (circa 9 MB, licenza CC BY 4.0).\n\nViene scaricata una volta da download.db-ip.com e salvata su questo PC. Nessun indirizzo viene inviato – SnitchBox determina qui il paese di ogni router.\n\nScaricare ora?",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "Scaricare la tabella dei paesi aggiornata da download.db-ip.com (circa 9 MB)? DB-IP la rinnova ogni mese.",
  "Downloading the country table from DB-IP…": "Download della tabella dei paesi da DB-IP…",
  "Countries: as of {0}": "Paesi: dati di {0}",
  "The download of the country table timed out.": "Il download della tabella dei paesi è scaduto.",
@@ -486,7 +486,7 @@
  "Destinations": "Destinazioni",
  "Double-click: show in the list": "Doppio clic: mostra nell’elenco",
  "Download Country Table…": "Scarica tabella dei paesi…",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Per la mappa, SnitchBox ha bisogno della tabella dei paesi di DB-IP (circa 4 MB, licenza CC BY 4.0). I paesi vengono poi determinati su questo PC.",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "Per la mappa, SnitchBox ha bisogno della tabella dei paesi di DB-IP (circa 9 MB, licenza CC BY 4.0). I paesi vengono poi determinati su questo PC.",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "Cronologia degli ultimi {0} giorni, anche dopo un riavvio. ↓ ricevuti, ↑ inviati; tra parentesi la velocità attuale.",
  "Keep the Network Monitor history": "Conserva la cronologia del Monitor di rete",
  "No country table": "Nessuna tabella dei paesi",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "{0} paesi attivi ora",
  "{0} remotes · last {1}": "{0} host remoti · ultima attività {1}",
  "Data volume from the history only": "Solo volume di dati dalla cronologia",
- "Data volume per day, programs found, {0} days": "Volume di dati al giorno, programmi trovati, {0} giorni"
+ "Data volume per day, programs found, {0} days": "Volume di dati al giorno, programmi trovati, {0} giorni",
+ "Store package": "pacchetto Store"
 }

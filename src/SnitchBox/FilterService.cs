@@ -38,6 +38,11 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
     private readonly object _dnsRefreshGate = new();
     private long _lastDnsRefresh;
     private static readonly long FreshEvent = Stopwatch.Frequency * 2;
+    // Windows-Kern. Socket-Ereignisse melden ihn auch für Sockets gewöhnlicher Programme, wenn Windows das Ereignis nicht im Prozess
+    // auslöst (gemessen in einer VM mit Windows 11 26300: QUIC/UDP von Chrome kam als PID 4 an). Dann wäre der Verkehr „System“ – und
+    // die Werksregel „System darf zu jedem Server“ ließe ihn an den Regeln für das Programm vorbei. PID 4 aus einem Ereignis gilt daher
+    // nur, wenn auch die Port-Tabelle nichts anderes sagt.
+    private const int SystemPid = 4;
     private readonly ConcurrentDictionary<int, (string Path, long Tick)> _paths = new();
     private IntPtr _net = WinDivert.Invalid, _sock = WinDivert.Invalid, _meter = WinDivert.Invalid;
     private Thread? _netThread, _sockThread, _meterThread, _commitThread;
@@ -584,6 +589,8 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
             switch (addr.Event)
             {
                 case WinDivert.EventBind or WinDivert.EventConnect or WinDivert.EventListen or WinDivert.EventAccept:
+                    // PID 4 für einen Port, den schon ein Programm hält: Ereignis aus dem Kernkontext, der Besitzer bleibt.
+                    if (pid == SystemPid && _portOwners.TryGetValue(key, out var held) && held.Pid is not (0 or SystemPid)) break;
                     _portOwners[key] = (pid, addr.Timestamp);
                     _recentlyClosed.TryRemove(key, out _);
                     if (tcp && addr.Event == WinDivert.EventListen)
@@ -714,10 +721,11 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 {
                     var pid = _portOwners.TryGetValue(key, out var owner) ? owner.Pid : 0;
                     if (pid == 0 && _recentlyClosed.TryGetValue(key, out var closed)) pid = closed.Pid;
-                    if (pid == 0)
+                    // Unbekannt oder „System“ aus einem Ereignis (siehe SystemPid): die Port-Tabelle entscheidet, wenn sie den Port kennt.
+                    if (pid is 0 or SystemPid)
                     {
                         var table = key.Tcp ? tcpTable ??= Native.PortOwners(true) : udpTable ??= Native.PortOwners(false);
-                        table.TryGetValue(key.Port, out pid);
+                        if (table.TryGetValue(key.Port, out var listed) && listed != 0) pid = listed;
                     }
                     var path = pid != 0 ? PathOf(pid) ?? "" : "";
                     perPath.TryGetValue(path, out var sum);
@@ -772,7 +780,8 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         if (known && timely)
         {
             var age = Stopwatch.GetTimestamp() - owner.Time;
-            if (age >= 0 && age < FreshEvent) return Info(owner.Pid);
+            // PID 4 bestätigt erst die Port-Tabelle (siehe SystemPid).
+            if (owner.Pid != SystemPid && age >= 0 && age < FreshEvent) return Info(owner.Pid);
         }
         var listed = Native.OwnerOfPort(tcp, localPort, remote, remotePort);
         if (listed != 0) return Info(listed);

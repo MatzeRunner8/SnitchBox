@@ -169,7 +169,8 @@ public partial class AlertWindow : Window
             case SignatureState.Valid:
                 var signer = sig.Signer.Length > 0 ? sig.Signer : readPublisher;
                 PublisherText.Text = "✓ " + signer + " – " + Loc.T("Signatur gültig", "valid signature")
-                                     + (sig.Catalog ? " (" + Loc.T("Windows-Katalog", "Windows catalog") + ")" : "");
+                                     + (sig.Catalog ? " (" + Loc.T("Windows-Katalog", "Windows catalog") + ")" : "")
+                                     + (sig.Package ? " (" + Loc.T("Store-Paket", "Store package") + ")" : "");
                 PublisherText.Foreground = Ui.Allow;
                 break;
             case SignatureState.Invalid:

@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "限制生存时间的探测（ICMP，类似 tracert）；每个跃点三次。“*” = 无应答。",
  "No router with a public address and known country – nothing to show on the map.": "没有具有公网地址且国家已知的路由器 – 地图上无可显示内容。",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "国家依据地址的注册信息：大型网络的路由器常常位于别处。专用路由器（例如 192.168.x.x）不会显示在地图上。",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "要显示地图，SnitchBox 需要一份国家表：DB-IP 的“IP to Country Lite”（约 4 MB，许可证 CC BY 4.0）。\n\n它只需从 download.db-ip.com 下载一次并保存在此电脑上。不会发送任何地址 – 每个路由器所在的国家由 SnitchBox 在本机确定。\n\n现在下载吗？",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "从 download.db-ip.com 下载最新的国家表（约 4 MB）吗？DB-IP 每月更新一次。",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "要显示地图，SnitchBox 需要一份国家表：DB-IP 的“IP to Country Lite”（约 9 MB，许可证 CC BY 4.0）。\n\n它只需从 download.db-ip.com 下载一次并保存在此电脑上。不会发送任何地址 – 每个路由器所在的国家由 SnitchBox 在本机确定。\n\n现在下载吗？",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "从 download.db-ip.com 下载最新的国家表（约 9 MB）吗？DB-IP 每月更新一次。",
  "Downloading the country table from DB-IP…": "正在从 DB-IP 下载国家表...",
  "Countries: as of {0}": "国家：截至 {0}",
  "The download of the country table timed out.": "下载国家表超时。",
@@ -486,7 +486,7 @@
  "Destinations": "目标",
  "Double-click: show in the list": "双击：在列表中显示",
  "Download Country Table…": "下载国家表...",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "要显示地图，SnitchBox 需要 DB-IP 的国家表（约 4 MB，许可证 CC BY 4.0）。之后在本机确定国家。",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "要显示地图，SnitchBox 需要 DB-IP 的国家表（约 9 MB，许可证 CC BY 4.0）。之后在本机确定国家。",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "最近 {0} 天的历史，重启后也保留。↓ 接收，↑ 发送；括号内为当前速率。",
  "Keep the Network Monitor history": "保留网络监视器的历史",
  "No country table": "无国家表",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "{0} 个国家当前活动",
  "{0} remotes · last {1}": "{0} 个远程主机 · 最后活动 {1}",
  "Data volume from the history only": "仅历史中的数据量",
- "Data volume per day, programs found, {0} days": "每天的数据量，找到的程序，{0} 天"
+ "Data volume per day, programs found, {0} days": "每天的数据量，找到的程序，{0} 天",
+ "Store package": "应用商店包"
 }

@@ -439,8 +439,8 @@
  "Probes with a limited time to live (ICMP, like tracert); three per hop. “*” = no reply.": "生存時間を制限したプローブ (ICMP、tracert と同様)。ホップごとに 3 回。「*」= 応答なし。",
  "No router with a public address and known country – nothing to show on the map.": "公開アドレスと既知の国を持つルーターがありません – 地図に表示するものはありません。",
  "Countries by address registration: routers of large networks are often located elsewhere. Private routers (e.g. 192.168.x.x) are not on the map.": "国はアドレスの登録に基づきます。大規模ネットワークのルーターは別の場所にあることがよくあります。プライベート ルーター (例: 192.168.x.x) は地図に表示されません。",
- "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "地図を表示するには、SnitchBox に国別テーブルが必要です: DB-IP の「IP to Country Lite」(約 4 MB、ライセンス CC BY 4.0)。\n\ndownload.db-ip.com から一度だけダウンロードされ、この PC に保存されます。アドレスは一切送信されません – 各ルーターの国は SnitchBox がこの PC 上で判定します。\n\n今すぐダウンロードしますか?",
- "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.": "最新の国別テーブルを download.db-ip.com からダウンロードしますか (約 4 MB)? DB-IP は毎月更新しています。",
+ "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\nIt is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines the country of each router right here.\n\nDownload now?": "地図を表示するには、SnitchBox に国別テーブルが必要です: DB-IP の「IP to Country Lite」(約 9 MB、ライセンス CC BY 4.0)。\n\ndownload.db-ip.com から一度だけダウンロードされ、この PC に保存されます。アドレスは一切送信されません – 各ルーターの国は SnitchBox がこの PC 上で判定します。\n\n今すぐダウンロードしますか?",
+ "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.": "最新の国別テーブルを download.db-ip.com からダウンロードしますか (約 9 MB)? DB-IP は毎月更新しています。",
  "Downloading the country table from DB-IP…": "DB-IP から国別テーブルをダウンロードしています...",
  "Countries: as of {0}": "国: {0} 時点",
  "The download of the country table timed out.": "国別テーブルのダウンロードがタイムアウトしました。",
@@ -486,7 +486,7 @@
  "Destinations": "宛先",
  "Double-click: show in the list": "ダブルクリック: 一覧に表示",
  "Download Country Table…": "国別テーブルをダウンロード...",
- "For the map, SnitchBox needs the country table by DB-IP (about 4 MB, license CC BY 4.0). Countries are then looked up on this PC.": "地図を表示するには、SnitchBox に DB-IP の国別テーブル (約 4 MB、ライセンス CC BY 4.0) が必要です。国はその後この PC 上で判定されます。",
+ "For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.": "地図を表示するには、SnitchBox に DB-IP の国別テーブル (約 9 MB、ライセンス CC BY 4.0) が必要です。国はその後この PC 上で判定されます。",
  "History of the last {0} days, also across restarts. ↓ received, ↑ sent; current rate in parentheses.": "直近 {0} 日間の履歴 (再起動後も保持)。↓ 受信、↑ 送信。かっこ内は現在の速度。",
  "Keep the Network Monitor history": "ネットワーク モニターの履歴を保持",
  "No country table": "国別テーブルなし",
@@ -509,5 +509,6 @@
  "{0} countries active right now": "現在アクティブな国 {0} か国",
  "{0} remotes · last {1}": "リモート ホスト {0} 件 · 最終通信 {1}",
  "Data volume from the history only": "履歴のデータ量のみ",
- "Data volume per day, programs found, {0} days": "1 日ごとのデータ量、見つかったプログラム、{0} 日間"
+ "Data volume per day, programs found, {0} days": "1 日ごとのデータ量、見つかったプログラム、{0} 日間",
+ "Store package": "ストア パッケージ"
 }

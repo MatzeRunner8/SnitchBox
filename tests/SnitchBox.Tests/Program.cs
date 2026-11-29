@@ -1541,6 +1541,9 @@ GeoTraceTests.Run(Check);
 // ---- Verlauf über Neustarts (Build 43)
 HistoryTests.Run(Check);
 
+// ---- Paket-Signatur von Store-Apps (Build 46)
+StorePackageTests.Run(Check);
+
 try { Directory.Delete(Paths.Override!, true); } catch { }
 Console.WriteLine(failed == 0 ? $"Alle {count} Prüfungen bestanden." : $"{failed} von {count} Prüfungen fehlgeschlagen.");
 return failed == 0 ? 0 : 1;

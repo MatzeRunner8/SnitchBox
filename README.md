@@ -5,13 +5,28 @@
 An application firewall for Windows 11 x64 in the spirit of Little Snitch (macOS) – WPF/.NET 10, no installation required.
 It shows which program wants to connect where, holds the connection and lets you allow or deny it.
 
-![SnitchBox Network Monitor: connections per program with state, remote, port and data volume](docs/screenshot-network-monitor.png)
+![SnitchBox Network Monitor: connections per program with state, remote, port and data volume](docs/screenshots/en/network-monitor.png)
 
 **Download:** see [Releases](../../releases) – `SnitchBox-Setup.exe` (installer, sets up the .NET Desktop Runtime 10 if needed)
 or `SnitchBox.exe` (single file, requires the .NET Desktop Runtime 10). Both need administrator rights and are not signed
 (Windows SmartScreen: “More info” → “Run anyway”).
 
 <a href="https://ko-fi.com/C5H12AP4UV"><img src="src/SnitchBox/kofi.png" alt="Buy me a coffee (Ko-fi)" width="200"></a>
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="38%"><img src="docs/screenshots/en/alert.png" alt="Alert window: Google Chrome wants to connect – signature checked by Windows, scope and lifetime of the decision"><br><sub>Alert for every new connection, with the program’s signature checked by Windows</sub></td>
+    <td align="center"><img src="docs/screenshots/en/world-map.png" alt="Network Monitor with the live world map: remotes per country, transferring connections drawn bold"><br><sub>Live world map of all remotes per country</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/en/rules.png" alt="Rule list grouped by type: browsers and Windows programs, denied rules in red"><br><sub>Rules grouped by type – denied ones in red</sub></td>
+    <td align="center"><img src="docs/screenshots/en/trace-route.png" alt="Where does Google Chrome send to? All destinations with country, hops and data volume, routes on the world map"><br><sub>“Where does this program send to?” – all destinations traced at once</sub></td>
+  </tr>
+</table>
+
+<sub>Taken in a test VM (Windows 11, Build 46).</sub>
 
 ## Features
 
@@ -29,7 +44,7 @@ or `SnitchBox.exe` (single file, requires the .NET Desktop Runtime 10). Both nee
   (program, remote, address, port, country, state) and a live world map of all remotes per country
 - “Where does this program send to?”: select a program in the Network Monitor and trace all its destinations at once – a list with
   country, hops, time and data volume, and all routes together on the world map (the selected destination highlighted)
-- Trace route to any remote (like tracert, but in about 2 seconds): every hop with address, router name and three response times; optionally on a world map with the countries of the routers – the country table (DB-IP, about 4 MB) is downloaded only when you turn the map on; countries are looked up on your PC, no address is sent to any service for that
+- Trace route to any remote (like tracert, but in about 2 seconds): every hop with address, router name and three response times; optionally on a world map with the countries of the routers – the country table (DB-IP, about 9 MB) is downloaded only when you turn the map on; countries are looked up on your PC, no address is sent to any service for that
 - Subscribe to blocklists (.lsrules, hosts files, domain lists) with daily updates; import/export of .lsrules
 - Tray icon; starts at sign-in via Task Scheduler (no UAC prompt)
 - While nothing is being filtered (network filter off or driver not running), the tray and the taskbar show a red shield with a white cross

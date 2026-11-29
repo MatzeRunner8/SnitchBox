@@ -1,14 +1,15 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
+using SnitchBox.Core;
 
 namespace SnitchBox;
 
 internal enum SignatureState { Unknown, Valid, Invalid, Unsigned }
 
 /// <summary>Ergebnis der Signaturprüfung: Zustand, Unterzeichner (bei gültiger Signatur), ob über einen Windows-Katalog signiert,
-/// und der Windows-Fehlercode bei ungültiger Signatur.</summary>
-internal readonly record struct SignatureInfo(SignatureState State, string Signer, bool Catalog, int Code);
+/// der Windows-Fehlercode bei ungültiger Signatur und ob die Signatur die des Store-Pakets ist (Datei selbst ohne Signatur).</summary>
+internal readonly record struct SignatureInfo(SignatureState State, string Signer, bool Catalog, int Code, bool Package = false);
 
 /// <summary>Prüft die digitale Signatur einer Datei mit Windows (WinVerifyTrust), wie es auch der Explorer tut – eingebettete
 /// Signaturen und Katalog-Signaturen (fast alle Windows-Programme sind über Kataloge signiert). Ohne Netzzugriff: keine Sperrlisten-
@@ -20,7 +21,16 @@ internal static unsafe class Signature
     public static SignatureInfo Check(string path)
     {
         if (path.Length == 0 || path.IndexOf('\\') < 0) return default;
-        try { return File.Exists(path) ? Verify(path) : default; }
+        try
+        {
+            if (!File.Exists(path)) return default;
+            var result = Verify(path);
+            // Dateien aus Store-Paketen sind nicht einzeln signiert, sondern über das Paket (siehe StorePackage).
+            if (result.State == SignatureState.Unsigned
+                && StorePackage.SignerOf(path, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps")) is { } signer)
+                return new SignatureInfo(SignatureState.Valid, signer, false, 0, Package: true);
+            return result;
+        }
         catch { return default; }
     }
 

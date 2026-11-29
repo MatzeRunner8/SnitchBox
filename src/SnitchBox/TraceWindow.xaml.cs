@@ -648,14 +648,14 @@ public partial class TraceWindow : Window
     {
         if (_downloading) return false;
         var question = first
-            ? Loc.T("Für die Karte braucht SnitchBox eine Ländertabelle: „IP to Country Lite“ von DB-IP (rund 4 MB, Lizenz CC BY 4.0).\n\n" +
+            ? Loc.T("Für die Karte braucht SnitchBox eine Ländertabelle: „IP to Country Lite“ von DB-IP (rund 9 MB, Lizenz CC BY 4.0).\n\n" +
                     "Sie wird einmal von download.db-ip.com geladen und auf diesem PC gespeichert. Dabei werden keine Adressen übertragen – " +
                     "welches Land zu einem Router gehört, ermittelt SnitchBox hier.\n\nJetzt herunterladen?",
-                    "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 4 MB, license CC BY 4.0).\n\n" +
+                    "For the map, SnitchBox needs a country table: “IP to Country Lite” by DB-IP (about 9 MB, license CC BY 4.0).\n\n" +
                     "It is downloaded once from download.db-ip.com and stored on this PC. No addresses are sent – SnitchBox determines " +
                     "the country of each router right here.\n\nDownload now?")
-            : Loc.T("Die aktuelle Ländertabelle von download.db-ip.com laden (rund 4 MB)? DB-IP erneuert sie jeden Monat.",
-                    "Download the current country table from download.db-ip.com (about 4 MB)? DB-IP renews it every month.");
+            : Loc.T("Die aktuelle Ländertabelle von download.db-ip.com laden (rund 9 MB)? DB-IP erneuert sie jeden Monat.",
+                    "Download the current country table from download.db-ip.com (about 9 MB)? DB-IP renews it every month.");
         if (MessageBox.Show(this, question, App.Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
         _downloading = true;
         var before = StatusText.Text;
