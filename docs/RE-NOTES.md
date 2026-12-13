@@ -686,7 +686,9 @@ User request: compile the WinDivert driver for ARM64 ourselves, so SnitchBox can
   there) and filters; the x64 WinDivert.dll runs emulated and talks to the ARM64 driver through the same IOCTLs. If it is off,
   SnitchBox explains how to turn it on (1 new text in all 12 languages).
 - **Installer:** the ARM test build (/define:ARM64TEST) allows ARM64.
-- Checked on x64: test-signing query, ARM detection, normal build without the ARM64 driver. Not yet tested on ARM.
+- Checked on x64: test-signing query, ARM detection, normal build without the ARM64 driver.
+- **Confirmed on ARM (2026-12-13):** in the UTM VM (Windows 11 Home 26100 for ARM64, test mode) SnitchBox 49 runs with “Filter active”,
+  prompts and creates rules – the self-compiled driver loads, and the emulated x64 WinDivert.dll talks to it.
 
 ## Open
 - SNI evaluation with DoH.

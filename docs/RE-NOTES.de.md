@@ -721,7 +721,9 @@ Wunsch des Nutzers: den WinDivert-Treiber selbst für ARM64 übersetzen, damit S
 - **Paket für die VM** (R:\SnitchBox-ARM64-Test): SnitchBox-Setup.exe, SnitchBox-ARM-Testmodus.cmd (hält BitLocker/Geräte-
   verschlüsselung an, prüft Secure Boot, schaltet „testsigning“ ein), …-aus.cmd, Diagnose, LIESMICH.txt (Secure Boot über das
   Firmware-Menü: Esc → Device Manager → Secure Boot Configuration → „Attempt Secure Boot“ aus).
-- Auf x64 geprüft: Testmodus-Abfrage, ARM-Erkennung, normaler Build ohne ARM64-Treiber. Auf ARM noch nicht getestet.
+- Auf x64 geprüft: Testmodus-Abfrage, ARM-Erkennung, normaler Build ohne ARM64-Treiber.
+- **Auf ARM bestätigt (2026-12-13):** In der UTM-VM (Windows 11 Home 26100 für ARM64, Testmodus) läuft SnitchBox 49 mit „Filter aktiv“,
+  fragt nach und legt Regeln an – der selbst übersetzte Treiber lädt, und die emulierte x64-WinDivert.dll spricht ihn an.
 
 ## Offen
 - SNI-Auswertung bei DoH.
