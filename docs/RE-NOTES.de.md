@@ -695,6 +695,10 @@ gibt es nur für x64, und Windows für ARM lädt keine x64-Kerneltreiber – auc
 - **Installer:** dieselbe Abfrage statt der Umgebungsvariablen; auf ARM64 eine verständliche Meldung statt „dieser PC: …“.
 - README (Grenzen): Windows für ARM wird nicht unterstützt. 2 neue Texte in allen 12 Sprachen.
 - Geprüft auf x64: beide Abfragen melden „kein ARM“, der Installer lässt die Installation zu. Auf ARM nicht getestet (kein Gerät).
+- Bestätigt durch eine Diagnose in der UTM-VM: Windows 11 Home 26100 für ARM64 (virtuelle CPU „virt-10.0“). Der Installer von Build 46 lief
+  dort unter x64-Emulation durch (PROCESSOR_ARCHITECTURE „AMD64“); der Dienst WinDivert scheiterte mit Ereignis 7000, ohne Eintrag der
+  Code-Integrität. Für solche Fälle liegt scripts\snitchbox-diagnose.cmd bei (erhöht sich selbst, liest nur, schreibt
+  snitchbox-diagnose.txt auf den Desktop).
 
 ## Offen
 - SNI-Auswertung bei DoH.

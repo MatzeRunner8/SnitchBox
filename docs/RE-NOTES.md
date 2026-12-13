@@ -663,6 +663,10 @@ does not load x64 kernel drivers – not even when SnitchBox itself runs emulate
 - **Installer:** the same query instead of environment variables; on ARM64 an understandable message instead of “this PC: …”.
 - README (limitations): Windows for ARM is not supported. 2 new texts in all 12 languages.
 - Checked on x64: both queries report “not ARM”, the installer allows the installation. Not tested on ARM (no device).
+- Confirmed by a diagnosis in the UTM VM: Windows 11 Home 26100 for ARM64 (virtual CPU “virt-10.0”). Build 46’s installer ran there under
+  x64 emulation (PROCESSOR_ARCHITECTURE “AMD64”); the WinDivert service failed with event 7000, with no Code Integrity entry. For such
+  cases scripts\snitchbox-diagnose.cmd is included (elevates itself, only reads, writes snitchbox-diagnose.txt to the desktop; German
+  output).
 
 ## Open
 - SNI evaluation with DoH.
