@@ -1,7 +1,9 @@
 ﻿# Baut SnitchBox unter Windows nach dist/ – wie build-windows.sh auf dem Mac, nur ohne neu gezeichnetes Symbol (app.ico bleibt).
 # Zählt BUILD_NUMBER hoch (-NoBump verhindert das). Vorher laufen die Kern-Tests (-NoTest überspringt sie).
 # .NET-10-SDK: Parameter -Dotnet, sonst Umgebungsvariable SNITCHBOX_DOTNET, ~\.dotnet, ..\optimizerDuck-src\dotnet-sdk-10.0.404 oder dotnet im PATH.
-param([switch]$NoBump, [switch]$NoTest, [string]$Dotnet)
+# -Arm64Test: ARM-Testbuild nach dist-arm64\ – mit dem selbst übersetzten, testsignierten Treiber für Windows auf ARM64
+# (vorher scripts\build-windivert-arm64.ps1). Nur für Testgeräte/VMs mit Testsignatur-Modus, nicht für Releases.
+param([switch]$NoBump, [switch]$NoTest, [string]$Dotnet, [switch]$Arm64Test)
 # Jeder Fehler (auch beim Kopieren nach dist) bricht ab; dotnet selbst wird über $LASTEXITCODE geprüft.
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
@@ -46,6 +48,14 @@ $B = Join-Path $Root 'build'
 New-Item -ItemType Directory -Force $B | Out-Null
 # Ohne „+<Commit>“ hinter der Version (das .NET-SDK hängt ihn in einem git-Repository sonst an; der Installer zeigt die Angabe).
 $VerArgs = @("-p:Version=$Version.$Build", "-p:FileVersion=$Version.$Build", "-p:InformationalVersion=$Version (Build $Build)", "-p:IncludeSourceRevisionInInformationalVersion=false")
+$CscDefines = @()
+if ($Arm64Test) {
+    $armDriver = Join-Path $Root 'third_party\windivert-arm64\WinDivert64.sys'
+    if (-not (Test-Path $armDriver)) { Write-Host 'ARM64-Treiber fehlt – zuerst scripts\build-windivert-arm64.ps1'; exit 1 }
+    Write-Host ("ARM-Testbuild mit WinDivert64.sys (ARM64, testsigniert), SHA256 " + (Get-FileHash $armDriver -Algorithm SHA256).Hash)
+    $VerArgs += '-p:SnitchBoxArm64Driver=true'
+    $CscDefines = @('/define:ARM64TEST')
+}
 
 function Publish([string]$Out, [string[]]$Extra) {
     $dir = Join-Path $B $Out
@@ -55,7 +65,7 @@ function Publish([string]$Out, [string[]]$Extra) {
     if ($LASTEXITCODE -ne 0) { Get-Content $log | Select-String 'error' | Select-Object -Unique -First 40; exit 1 }
 }
 
-$dist = Join-Path $Root 'dist'
+$dist = Join-Path $Root $(if ($Arm64Test) { 'dist-arm64' } else { 'dist' })
 New-Item -ItemType Directory -Force $dist | Out-Null
 # Nichts wird beim Start ausgepackt (Begründung in build-windows.sh).
 # SnitchBox.exe: eine Datei, braucht die .NET Desktop Runtime 10 oder neuer.
@@ -97,7 +107,7 @@ if (Test-Path $setupLang) { Remove-Item -Recurse -Force $setupLang }
 if ($python) { & $python.Source -I (Join-Path $Root 'scripts\extract_strings.py') --installer-subset $setupLang | Out-Null }
 $langSource = if ($python -and (Test-Path $setupLang)) { $setupLang } else { $langDir }
 $langResources = Get-ChildItem $langSource -Filter '??.json' | ForEach-Object { "/resource:$($_.FullName),Lang.$($_.Name)" }
-& $csc /nologo /noconfig /target:winexe /platform:anycpu /optimize+ /codepage:65001 "/out:$setup" `
+& $csc /nologo /noconfig /target:winexe /platform:anycpu /optimize+ /codepage:65001 "/out:$setup" @CscDefines `
     "/win32icon:$(Join-Path $Root 'src\SnitchBox\app.ico')" "/win32manifest:$(Join-Path $Root 'installer\setup.manifest')" `
     "/resource:$(Join-Path $dist 'SnitchBox.exe'),SnitchBox.exe" "/resource:$(Join-Path $dist 'SnitchBoxStart.exe'),SnitchBoxStart.exe" `
     "/resource:$(Join-Path $Root 'src\SnitchBox\app.ico'),app.ico" @langResources `

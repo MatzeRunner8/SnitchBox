@@ -85,6 +85,20 @@ internal static unsafe class Native
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
     [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
 
+    [StructLayout(LayoutKind.Sequential)] private struct CodeIntegrityInformation { public uint Length; public uint Options; }
+    [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int infoClass, ref CodeIntegrityInformation info, int length, out int returned);
+
+    /// <summary>Ist der Testsignatur-Modus von Windows an („bcdedit /set testsigning on“)? Nur dann lädt ein Treiber ohne
+    /// Microsoft-Signatur – etwa der selbst übersetzte WinDivert für ARM64.</summary>
+    public static bool IsTestSigningOn()
+    {
+        const int SystemCodeIntegrityInformation = 103;
+        const uint TestSign = 0x02;
+        var info = new CodeIntegrityInformation { Length = (uint)Marshal.SizeOf<CodeIntegrityInformation>() };
+        try { return NtQuerySystemInformation(SystemCodeIntegrityInformation, ref info, (int)info.Length, out _) == 0 && (info.Options & TestSign) != 0; }
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
     /// <summary>Läuft Windows selbst auf einem ARM64-Prozessor? Gilt auch, wenn SnitchBox (x64) dort emuliert läuft – dann meldet
     /// PROCESSOR_ARCHITECTURE „AMD64“, IsWow64Process2 aber die echte Maschine (ab Windows 10 1709).</summary>
     public static bool IsArm64Windows()

@@ -1,6 +1,9 @@
 # Zwischenstände und fertige Programme (die Programme stehen unter „Releases“)
 build/
 dist/
+dist-arm64/
+# selbst übersetzter, testsignierter ARM64-Treiber (scripts/build-windivert-arm64.ps1) – nur lokal
+third_party/windivert-arm64/
 bin/
 obj/
 

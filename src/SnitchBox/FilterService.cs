@@ -290,18 +290,24 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
     /// Eine vorhandene Datei wird nur genommen, wenn sie Byte für Byte dem eingebetteten Original gleicht – sonst
     /// lüde SnitchBox mit Administratorrechten eine untergeschobene DLL. Beide Dateien bleiben danach geöffnet (andere
     /// dürfen nur lesen), bis der Aufrufer den Treiber geladen hat: so lassen sie sich zwischen Prüfen und Laden nicht tauschen.</summary>
-    private static (string Dir, List<FileStream> Locks) ExtractDriver()
+    /// <summary>Im ARM-Testbuild eingebetteter, selbst übersetzter Treiber für Windows auf ARM64 (scripts/build-windivert-arm64.ps1).</summary>
+    private const string Arm64DriverResource = "WinDivert64-arm64.sys";
+    private static bool HasArm64Driver => Assembly.GetExecutingAssembly().GetManifestResourceInfo(Arm64DriverResource) != null;
+
+    /// <param name="arm64">Den ARM64-Treiber unter dem gewohnten Namen ablegen – im selben Ordner, damit ein schon angelegter
+    /// WinDivert-Dienst (sein Pfad steht fest) die richtige Datei lädt.</param>
+    private static (string Dir, List<FileStream> Locks) ExtractDriver(bool arm64 = false)
     {
         var dir = Path.Combine(Paths.DataDir, "driver", "2.2.2");
         Directory.CreateDirectory(dir);
         var locks = new List<FileStream>();
         try
         {
-            foreach (var name in new[] { "WinDivert.dll", "WinDivert64.sys" })
+            foreach (var (resource, name) in new[] { ("WinDivert.dll", "WinDivert.dll"), (arm64 ? Arm64DriverResource : "WinDivert64.sys", "WinDivert64.sys") })
             {
                 byte[] original;
-                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
-                               ?? throw new FileNotFoundException("Eingebettete Datei fehlt: " + name))
+                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)
+                               ?? throw new FileNotFoundException("Eingebettete Datei fehlt: " + resource))
                 {
                     original = new byte[s.Length];
                     s.ReadExactly(original);
@@ -344,9 +350,19 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
     {
         if (Running) return true;
         if (_engine == null) throw new InvalidOperationException("Attach fehlt");
-        // Windows für ARM (z. B. in UTM auf einem Mac mit Apple-Chip): Den Treiber gibt es nur für x64 – gar nicht erst laden (Windows
-        // meldete sonst nur „Treiber blockiert“, Fehler 1275).
-        if (Native.IsArm64Windows())
+        // Windows für ARM (z. B. in UTM auf einem Mac mit Apple-Chip): Den offiziellen Treiber gibt es nur für x64 – gar nicht erst laden
+        // (Windows meldete sonst nur „Treiber blockiert“, Fehler 1275). Der ARM-Testbuild bringt einen selbst übersetzten mit, der nur im
+        // Testsignatur-Modus lädt.
+        var arm64 = Native.IsArm64Windows();
+        if (arm64 && HasArm64Driver && !Native.IsTestSigningOn())
+        {
+            Log.Write("Windows für ARM64: Testsignatur-Modus ist aus – der selbst übersetzte Treiber lädt nicht");
+            Error = Loc.T("Für Windows auf ARM bringt dieser SnitchBox-Testbuild einen selbst übersetzten Netzwerktreiber mit (WinDivert für ARM64). Er ist nicht von Microsoft signiert und lädt deshalb nur im Testsignatur-Modus von Windows: Secure Boot ausschalten (bei UTM in den Einstellungen der VM), dann als Administrator „bcdedit /set testsigning on“ ausführen und neu starten. Der Testmodus lässt alle Treiber ohne Microsoft-Signatur zu – nur in einer VM oder auf einem Testgerät verwenden.",
+                          "For Windows on ARM, this SnitchBox test build includes a self-compiled network driver (WinDivert for ARM64). It is not signed by Microsoft and therefore only loads in Windows test-signing mode: turn off Secure Boot (in UTM, in the VM settings), then run “bcdedit /set testsigning on” as administrator and restart. Test mode allows any driver without a Microsoft signature – use it only in a VM or on a test device.");
+            return false;
+        }
+        if (arm64 && HasArm64Driver) Log.Write("Windows für ARM64: selbst übersetzter WinDivert-Treiber (Testsignatur)");
+        else if (arm64)
         {
             Log.Write("Windows für ARM64: der WinDivert-Treiber (nur x64) lässt sich nicht laden – kein Netzwerkfilter");
             Error = Loc.T("SnitchBox kann auf Windows für ARM-Prozessoren nicht filtern – etwa in UTM, Parallels oder VMware Fusion auf einem Mac mit Apple-Chip oder auf einem PC mit Snapdragon. Den Netzwerktreiber (WinDivert) gibt es nur für x64, und Windows für ARM lädt keine x64-Treiber. Regeln lassen sich ansehen und bearbeiten, gefiltert wird aber nicht.",
@@ -356,7 +372,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         List<FileStream>? driverLocks = null;
         try
         {
-            (var dir, driverLocks) = ExtractDriver();
+            (var dir, driverLocks) = ExtractDriver(arm64);
             if (!_resolverSet)
             {
                 var dll = Path.Combine(dir, "WinDivert.dll");

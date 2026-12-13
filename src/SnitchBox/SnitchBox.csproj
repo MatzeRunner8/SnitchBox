@@ -32,5 +32,9 @@
          %ProgramData%\SnitchBox\driver entpackt, weil Windows einen Treiber nur als Datei laden kann. -->
     <EmbeddedResource Include="../../third_party/windivert/WinDivert.dll" LogicalName="WinDivert.dll" Link="driver/WinDivert.dll" />
     <EmbeddedResource Include="../../third_party/windivert/WinDivert64.sys" LogicalName="WinDivert64.sys" Link="driver/WinDivert64.sys" />
+    <!-- Nur im ARM-Testbuild (build-windows.ps1 -Arm64Test): selbst übersetzter, testsignierter Treiber für Windows auf ARM64
+         (scripts/build-windivert-arm64.ps1). Lädt nur im Testsignatur-Modus. -->
+    <EmbeddedResource Condition="'$(SnitchBoxArm64Driver)' == 'true'" Include="../../third_party/windivert-arm64/WinDivert64.sys"
+                      LogicalName="WinDivert64-arm64.sys" Link="driver/arm64/WinDivert64.sys" />
   </ItemGroup>
 </Project>

@@ -119,6 +119,10 @@ namespace SnitchBoxSetup
             if (arch == null)
                 arch = Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") ?? Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "";
             if (arch.Equals("AMD64", StringComparison.OrdinalIgnoreCase)) return null;
+#if ARM64TEST
+            // ARM-Testbuild: bringt einen selbst übersetzten Treiber mit; SnitchBox erklärt beim Start den nötigen Testmodus.
+            if (arch.Equals("ARM64", StringComparison.OrdinalIgnoreCase)) return null;
+#endif
             return arch.Equals("ARM64", StringComparison.OrdinalIgnoreCase)
                 ? L.T("SnitchBox läuft nur auf Windows für x64-Prozessoren. Auf Windows für ARM – etwa in UTM, Parallels oder VMware Fusion auf einem Mac mit Apple-Chip – lässt sich der Netzwerktreiber nicht laden.",
                       "SnitchBox runs on Windows for x64 processors only. On Windows for ARM – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon – the network driver cannot be loaded.")

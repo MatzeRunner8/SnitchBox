@@ -668,6 +668,26 @@ does not load x64 kernel drivers – not even when SnitchBox itself runs emulate
   cases scripts\snitchbox-diagnose.cmd is included (elevates itself, only reads, writes snitchbox-diagnose.txt to the desktop; German
   output).
 
+## Build 49 – WinDivert compiled for ARM64 (ARM test build)
+User request: compile the WinDivert driver for ARM64 ourselves, so SnitchBox can filter in Windows for ARM under UTM.
+- **Tools, portable in C:\Tools\WDK-ARM64:** WDK 10.0.26100.6584 as the NuGet package Microsoft.Windows.WDK.ARM64 (44 MB, kernel
+  headers and ARM64 libraries, KMDF 1.15 and up), MSVC 14.50 host x64 → ARM64 with its headers from the VS 2026 package channel
+  (checksums from Microsoft’s package list verified). mc/rc/signtool from the installed Windows SDK 10.0.26100.
+- **scripts\build-windivert-arm64.ps1:** compiles WinDivert 2.2.2 (source github.com/basil00/WinDivert, tag v2.2.2) directly with
+  cl/link. Only three things were needed: NDIS 6.40 instead of 6.0 (ndis.h does not allow 6.0 on ARM64; WinDivert only uses
+  NET_BUFFER_LIST functions), WinDivertMul64 without the x86/x64 intrinsic __emulu (same result as a*b; as a patched copy in the
+  intermediate folder, the WinDivert source stays unchanged), and libcntpr.lib for the ARM64 runtime helpers. Result: WinDivert64.sys,
+  86 KB, ARM64, Control Flow Guard, NX. Test-signed with an own code-signing certificate (private key not exportable, only in this
+  user’s certificate store).
+- **build-windows.ps1 -Arm64Test:** ARM test build into dist-arm64\ – only it embeds the ARM64 driver (resource
+  WinDivert64-arm64.sys); normal builds and releases are unchanged (third_party\windivert-arm64 and dist-arm64 are git-ignored).
+- **App:** on ARM64 with the embedded driver, SnitchBox checks test-signing mode (NtQuerySystemInformation, code integrity options).
+  If it is on, it writes the ARM64 driver to the usual path driver\2.2.2\WinDivert64.sys (an existing WinDivert service points
+  there) and filters; the x64 WinDivert.dll runs emulated and talks to the ARM64 driver through the same IOCTLs. If it is off,
+  SnitchBox explains how to turn it on (1 new text in all 12 languages).
+- **Installer:** the ARM test build (/define:ARM64TEST) allows ARM64.
+- Checked on x64: test-signing query, ARM detection, normal build without the ARM64 driver. Not yet tested on ARM.
+
 ## Open
 - SNI evaluation with DoH.
 - Names from the TLS handshake (SNI) as a choice among the DNS names of an address, so that shared addresses become unambiguous (Build 47).

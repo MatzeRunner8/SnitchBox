@@ -700,6 +700,29 @@ gibt es nur für x64, und Windows für ARM lädt keine x64-Kerneltreiber – auc
   Code-Integrität. Für solche Fälle liegt scripts\snitchbox-diagnose.cmd bei (erhöht sich selbst, liest nur, schreibt
   snitchbox-diagnose.txt auf den Desktop).
 
+## Build 49 – WinDivert selbst für ARM64 übersetzt (ARM-Testbuild)
+Wunsch des Nutzers: den WinDivert-Treiber selbst für ARM64 übersetzen, damit SnitchBox im Windows für ARM in UTM filtert.
+- **Werkzeuge, portabel unter C:\Tools\WDK-ARM64:** WDK 10.0.26100.6584 als NuGet-Paket Microsoft.Windows.WDK.ARM64 (44 MB,
+  Kernel-Header und ARM64-Bibliotheken, KMDF ab 1.15), MSVC 14.50 Host x64 → ARM64 samt Headern aus dem Paketkanal von VS 2026
+  (Prüfsummen aus Microsofts Paketliste geprüft). mc/rc/signtool aus dem installierten Windows SDK 10.0.26100.
+- **scripts\build-windivert-arm64.ps1:** übersetzt WinDivert 2.2.2 (Quelle github.com/basil00/WinDivert, Tag v2.2.2) direkt mit cl/link.
+  Nötig waren nur: NDIS 6.40 statt 6.0 (ndis.h kennt 6.0 auf ARM64 nicht; WinDivert nutzt nur NET_BUFFER_LIST-Funktionen),
+  WinDivertMul64 ohne das x86/x64-Intrinsic __emulu (gleiches Ergebnis wie a*b; als angepasste Kopie im Zwischenordner, der
+  WinDivert-Quelltext bleibt unverändert) und libcntpr.lib für die ARM64-Laufzeithelfer. Ergebnis: WinDivert64.sys, 86 KB, ARM64,
+  Control Flow Guard, NX. Testsigniert mit einem eigenen Code-Signing-Zertifikat (privater Schlüssel nicht exportierbar, nur im
+  Zertifikatspeicher dieses Benutzers).
+- **build-windows.ps1 -Arm64Test:** ARM-Testbuild nach dist-arm64\ – nur er bettet den ARM64-Treiber ein (Ressource
+  WinDivert64-arm64.sys); normale Builds und Releases bleiben unverändert (third_party\windivert-arm64 und dist-arm64 in .gitignore).
+- **App:** Auf ARM64 mit eingebettetem Treiber prüft SnitchBox den Testsignatur-Modus (NtQuerySystemInformation, Code-Integritäts-
+  Optionen). Ist er an, legt es den ARM64-Treiber unter dem gewohnten Pfad driver\2.2.2\WinDivert64.sys ab (ein schon angelegter
+  WinDivert-Dienst zeigt dorthin) und filtert; die x64-WinDivert.dll läuft emuliert und spricht den ARM64-Treiber über dieselben
+  IOCTLs an. Ist der Modus aus, erklärt SnitchBox, wie man ihn einschaltet (1 neuer Text in allen 12 Sprachen).
+- **Installer:** Im ARM-Testbuild (/define:ARM64TEST) lässt er ARM64 zu.
+- **Paket für die VM** (R:\SnitchBox-ARM64-Test): SnitchBox-Setup.exe, SnitchBox-ARM-Testmodus.cmd (hält BitLocker/Geräte-
+  verschlüsselung an, prüft Secure Boot, schaltet „testsigning“ ein), …-aus.cmd, Diagnose, LIESMICH.txt (Secure Boot über das
+  Firmware-Menü: Esc → Device Manager → Secure Boot Configuration → „Attempt Secure Boot“ aus).
+- Auf x64 geprüft: Testmodus-Abfrage, ARM-Erkennung, normaler Build ohne ARM64-Treiber. Auf ARM noch nicht getestet.
+
 ## Offen
 - SNI-Auswertung bei DoH.
 - Namen aus dem TLS-Handshake (SNI) als Auswahl unter den DNS-Namen einer Adresse, damit gemeinsame Adressen eindeutig werden (Build 47).
