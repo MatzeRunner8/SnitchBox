@@ -65,8 +65,12 @@ $defs = @('_ARM64_', 'ARM64', '_WIN64', '_USE_DECLSPECS_FOR_SAL=1', 'DEPRECATE_D
           'KMDF_VERSION_MAJOR=1', "KMDF_VERSION_MINOR=$($kmdf.Split('.')[1])",
           # NDIS 6.0 gibt es auf ARM64 nicht (ndis.h: „6.40 is a good choice“); WinDivert nutzt nur NET_BUFFER_LIST-Funktionen.
           'NDIS640', 'NDIS_SUPPORT_NDIS640', 'UNICODE', '_UNICODE', 'NT', 'BINARY_COMPATIBLE=0') | ForEach-Object { "/D$_" }
-Run $cl (@('/nologo', '/c', '/kernel', '/O2', '/Oy-', '/GF', '/Gy', '/GS', '/guard:cf', '/Zp8', '/Zc:wchar_t-', '/Zc:forScope', '/Zc:inline',
-          '/GR-', '/W3', '/Zi', '/X', "/Fo$obj\", "/Fd$obj\windivert.pdb") + $defs + $incArgs + @((Join-Path $sys 'windivert.c')))
+#    Quelldatei relativ übergeben: __FILE__ (in Protokollmeldungen des Treibers) enthält sonst den lokalen Pfad mit Benutzernamen.
+Push-Location $Source
+try {
+    Run $cl (@('/nologo', '/c', '/kernel', '/O2', '/Oy-', '/GF', '/Gy', '/GS', '/guard:cf', '/Zp8', '/Zc:wchar_t-', '/Zc:forScope', '/Zc:inline',
+              '/GR-', '/W3', '/Zi', '/X', "/Fo$obj\", "/Fd$obj\windivert.pdb") + $defs + $incArgs + @('sys\windivert.c'))
+} finally { Pop-Location }
 
 # 4. Binden
 $km = Join-Path $wdk "Lib\$ver\km\ARM64"
@@ -75,7 +79,8 @@ $um = Join-Path $kits "Lib\$ver\um\arm64"
 $sysOut = Join-Path $Out 'WinDivert64.sys'
 Run $link @('/nologo', '/DRIVER', '/SUBSYSTEM:NATIVE,10.00', '/ENTRY:FxDriverEntry', '/NODEFAULTLIB', '/MACHINE:ARM64', '/RELEASE',
             '/OPT:REF', '/OPT:ICF', '/guard:cf', '/DEBUG', '/MERGE:_TEXT=.text;_PAGE=PAGE', '/SECTION:INIT,d', '/IGNORE:4198',
-            "/OUT:$sysOut", "/PDB:$Out\WinDivert64.pdb",
+            # Nur der Dateiname der PDB kommt in die .sys, kein lokaler Pfad (sonst stünde der Benutzername in der veröffentlichten Datei).
+            "/OUT:$sysOut", "/PDB:$Out\WinDivert64.pdb", '/PDBALTPATH:%_PDB%',
             (Join-Path $obj 'windivert.obj'), (Join-Path $obj 'windivert.res'),
             # libcntpr.lib: Laufzeithelfer des Kerns für ARM64 (__security_push/pop_cookie, _InterlockedIncrement …)
             (Join-Path $km 'BufferOverflowFastFailK.lib'), (Join-Path $km 'libcntpr.lib'), (Join-Path $km 'ntoskrnl.lib'), (Join-Path $km 'hal.lib'),
