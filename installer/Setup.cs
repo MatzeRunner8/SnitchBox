@@ -101,11 +101,27 @@ namespace SnitchBoxSetup
 
         // ------------------------------------------------------------------ Prüfungen
 
-        /// <summary>SnitchBox gibt es nur für Windows x64 (der Treiber lässt sich auf ARM64 nicht laden).</summary>
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+
+        /// <summary>SnitchBox gibt es nur für Windows x64 (der Treiber lässt sich auf ARM64 nicht laden). Gefragt wird nach der echten
+        /// Maschine: Unter x64-Emulation auf Windows für ARM stünde in PROCESSOR_ARCHITECTURE „AMD64“.</summary>
         public static string ArchitectureProblem()
         {
-            var arch = Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") ?? Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "";
-            return arch.Equals("AMD64", StringComparison.OrdinalIgnoreCase) ? null
+            string arch = null;
+            try
+            {
+                ushort process, native;
+                if (IsWow64Process2(GetCurrentProcess(), out process, out native))
+                    arch = native == 0x8664 ? "AMD64" : native == 0xAA64 ? "ARM64" : native == 0x014C ? "x86" : "0x" + native.ToString("X4");
+            }
+            catch (EntryPointNotFoundException) { }
+            if (arch == null)
+                arch = Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") ?? Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "";
+            if (arch.Equals("AMD64", StringComparison.OrdinalIgnoreCase)) return null;
+            return arch.Equals("ARM64", StringComparison.OrdinalIgnoreCase)
+                ? L.T("SnitchBox läuft nur auf Windows für x64-Prozessoren. Auf Windows für ARM – etwa in UTM, Parallels oder VMware Fusion auf einem Mac mit Apple-Chip – lässt sich der Netzwerktreiber nicht laden.",
+                      "SnitchBox runs on Windows for x64 processors only. On Windows for ARM – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon – the network driver cannot be loaded.")
                 : L.F("SnitchBox läuft nur auf Windows x64 (dieser PC: {0}).", "SnitchBox runs on Windows x64 only (this PC: {0}).", arch);
         }
 

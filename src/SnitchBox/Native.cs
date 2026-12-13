@@ -82,6 +82,19 @@ internal static unsafe class WinDivert
 
 internal static unsafe class Native
 {
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+
+    /// <summary>Läuft Windows selbst auf einem ARM64-Prozessor? Gilt auch, wenn SnitchBox (x64) dort emuliert läuft – dann meldet
+    /// PROCESSOR_ARCHITECTURE „AMD64“, IsWow64Process2 aber die echte Maschine (ab Windows 10 1709).</summary>
+    public static bool IsArm64Windows()
+    {
+        const ushort Arm64 = 0xAA64;
+        try { if (IsWow64Process2(GetCurrentProcess(), out _, out var native)) return native == Arm64; }
+        catch (EntryPointNotFoundException) { }
+        return RuntimeInformation.OSArchitecture == Architecture.Arm64;
+    }
+
     [DllImport("iphlpapi.dll")] private static extern uint GetExtendedTcpTable(byte* table, ref int size, bool order, int family, int tableClass, uint reserved);
     [DllImport("iphlpapi.dll")] private static extern uint GetExtendedUdpTable(byte* table, ref int size, bool order, int family, int tableClass, uint reserved);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);

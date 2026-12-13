@@ -238,7 +238,10 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 var incomingFiltered = engine.Read(s => s.Settings.MonitorIncoming);
                 var now = DateTime.Now;
                 Dictionary<(bool V6, ushort Port), int>? listeners = null;
-                // Wird die Verbindung erst durch diese Änderung verboten? Dann die Verbindung, sonst null.
+                // Wird die Verbindung erst durch diese Änderung verboten? Dann die Verbindung, sonst null. Hat eine Adresse mehrere Namen,
+                // entscheidet RuleSet.Evaluate auch hier: ein Namens-Verbot trennt keine Verbindung, die ebenso gut zu einem ausdrücklich
+                // erlaubten Namen derselben Adresse gehören kann.
+                var reasons = new Dictionary<Connection, string>();
                 Connection? NewlyDenied(int pid, ushort localPort, IpKey remote, ushort remotePort, bool v6)
                 {
                     var path = PathOf(pid);
@@ -253,10 +256,14 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                         Port = incoming ? localPort : remotePort,
                         Hostnames = engine.Hosts.Lookup(remote),
                     };
-                    if (after.Evaluate(conn, now).Action != RuleAction.Deny || before.Evaluate(conn, now).Action == RuleAction.Deny) return null;
+                    var d = after.Evaluate(conn, now);
+                    if (d.Action != RuleAction.Deny || before.Evaluate(conn, now).Action == RuleAction.Deny) return null;
+                    reasons[conn] = d.Reason;
                     return conn;
                 }
-                static string Describe(Connection c, ushort remotePort) => $"{Rule.NameOf(c.ProcessPath)} {c.Host}:{remotePort}";
+                // Mit dem Grund: Greift das Verbot über einen anderen Namen derselben Adresse, nennt der Grund ihn („… – gleiche Adresse wie …“).
+                string Describe(Connection c, ushort remotePort) =>
+                    $"{Rule.NameOf(c.ProcessPath)} {c.Host}:{remotePort}" + (reasons.TryGetValue(c, out var why) && why.Length > 0 ? " – " + why : "");
                 foreach (var c in Native.TcpConnectionsV4())
                 {
                     if (NewlyDenied(c.Pid, c.LocalPort, c.Remote, c.RemotePort, false) is not { } conn) continue;
@@ -337,6 +344,15 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
     {
         if (Running) return true;
         if (_engine == null) throw new InvalidOperationException("Attach fehlt");
+        // Windows für ARM (z. B. in UTM auf einem Mac mit Apple-Chip): Den Treiber gibt es nur für x64 – gar nicht erst laden (Windows
+        // meldete sonst nur „Treiber blockiert“, Fehler 1275).
+        if (Native.IsArm64Windows())
+        {
+            Log.Write("Windows für ARM64: der WinDivert-Treiber (nur x64) lässt sich nicht laden – kein Netzwerkfilter");
+            Error = Loc.T("SnitchBox kann auf Windows für ARM-Prozessoren nicht filtern – etwa in UTM, Parallels oder VMware Fusion auf einem Mac mit Apple-Chip oder auf einem PC mit Snapdragon. Den Netzwerktreiber (WinDivert) gibt es nur für x64, und Windows für ARM lädt keine x64-Treiber. Regeln lassen sich ansehen und bearbeiten, gefiltert wird aber nicht.",
+                          "SnitchBox cannot filter on Windows for ARM processors – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon, or on a PC with Snapdragon. The network driver (WinDivert) exists only for x64, and Windows for ARM does not load x64 drivers. You can view and edit rules, but nothing is filtered.");
+            return false;
+        }
         List<FileStream>? driverLocks = null;
         try
         {

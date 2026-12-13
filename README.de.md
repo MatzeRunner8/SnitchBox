@@ -112,11 +112,20 @@ Zurück zu Build 12: Build 13 stellt die Werksregeln um, was Build 12 nicht lese
   Seine Anfragen nach draußen fragt SnitchBox einmal nach (die Werksregel öffnet Port 53 dann nicht für jeden Server).
 - Blocklisten sperren auch Programme, denen „jede Verbindung“ erlaubt ist. Vorrang haben nur Erlauben-Regeln mit hoher Priorität
   oder für genau diesen Host, diese Domain oder Adresse.
+- Eine Adresse, mehrere Namen (CDNs wie Google liefern www.google.com und www.gstatic.com über dieselben Adressen aus): Für welchen
+  Namen eine Verbindung gedacht ist, lässt sich beim Verbindungsaufbau nicht erkennen. Ein Verbot über Host oder Domain setzt dann aus,
+  wenn eine Erlauben-Regel mindestens gleichen Rangs (Priorität, Programm, Dienst) einen anderen Namen dieser Adresse ausdrücklich
+  nennt – sonst sperrte „gstatic.com verbieten“ auch das ausdrücklich erlaubte google.com. Erlauben-Regeln für „jede Verbindung“ oder
+  für Adressen heben ein Namens-Verbot nicht auf; Verbote mit hoher Priorität gelten weiter. Greift eine Regel über einen anderen als
+  den angezeigten Namen, nennt der Grund ihn („… – gleiche Adresse wie www.gstatic.com“).
 - Hostnamen stammen nur aus DNS-Antworten auf erlaubte, beobachtete Anfragen – und, ohne lokalen Resolver, nur von den DNS-Servern
   des Systems –, damit kein Programm einer Adresse einen falschen Namen geben kann. Bei verschlüsseltem DNS (DoH) erscheint die IP-Adresse.
 
 ## Grenzen
 
+- Windows für ARM wird nicht unterstützt – etwa UTM, Parallels oder VMware Fusion auf einem Mac mit Apple-Chip oder PCs mit
+  Snapdragon: Den Netzwerktreiber (WinDivert) gibt es nur für x64, und Windows für ARM lädt keine x64-Treiber. SnitchBox sagt
+  das beim Start.
 - Nicht gefiltert: ICMP, Verkehr am eigenen Rechner (Loopback), eingehendes UDP sowie eingehende Verbindungen auf Ports, auf denen kein
   Programm lauscht (Portscans, Weiterleitungen an virtuelle Maschinen) – darüber entscheidet die Windows-Firewall.
 - Das Programm zu einer Verbindung ermittelt SnitchBox über den lokalen Port (Socket-Ereignisse, Port-Tabellen von Windows). Gegen

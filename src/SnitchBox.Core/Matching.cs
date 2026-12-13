@@ -2,12 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace SnitchBox.Core;
 
-/// <summary>Ergebnis der Regelsuche; ohne Treffer entscheidet die Betriebsart.</summary>
-public readonly record struct Decision(RuleAction? Action, Rule? Rule, Blocklist? Blocklist)
+/// <summary>Ergebnis der Regelsuche; ohne Treffer entscheidet die Betriebsart. <paramref name="Name"/>: der Hostname, über den die Regel
+/// bzw. Blockliste gegriffen hat – gesetzt, wenn das nicht der angezeigte Name der Verbindung (ihr erster) ist, sondern ein anderer Name
+/// derselben Adresse (dann steht er in <see cref="Reason"/>, sonst sähe etwa „www.google.com – Verbieten zu Domain gstatic.com“ rätselhaft aus).</summary>
+public readonly record struct Decision(RuleAction? Action, Rule? Rule, Blocklist? Blocklist, string? Name = null)
 {
-    public string Reason => Rule != null ? Rule.Describe()
+    public string Reason => (Rule != null ? Rule.Describe()
         : Blocklist != null ? Loc.T("Blockliste ", "Blocklist ") + Blocklist.Name
-        : "";
+        : "") + (Name != null && (Rule != null || Blocklist != null) ? Loc.F(" – gleiche Adresse wie {0}", " – same address as {0}", Name) : "");
 }
 
 /// <summary>Unveränderliche, vorbereitete Fassung aller Regeln; wird bei jeder Änderung neu gebaut.</summary>
@@ -132,21 +134,57 @@ public sealed class RuleSet
     /// <summary>Rangfolge wie im Original: hohe Priorität, dann der genauere Prozess, ein bestimmter Windows-Dienst (genauer als
     /// „svchost.exe“ allein), die genauere Gegenstelle, Port und Protokoll; bei Gleichstand gewinnt „Verbieten“. Ein Dienst zählt
     /// auch ohne Programmangabe als bestimmter Prozess (Dienste gibt es nur in svchost.exe) – sonst verlöre „DiagTrack verbieten“
-    /// mit leerem Programm gegen die Werksregel „svchost.exe erlauben“.</summary>
+    /// mit leerem Programm gegen die Werksregel „svchost.exe erlauben“. Ausnahme bei Adressen mit mehreren Namen: siehe <see cref="Suspended"/>.</summary>
     internal static int Score(Rule r, PortSet ports) =>
         (r.HighPriority ? 1 << 20 : 0) + (r.AnyProcess && r.Service.Length == 0 ? 0 : 1 << 16) + (r.Service.Length > 0 ? 1 << 12 : 0) + (Specificity(r.Remote) << 8)
         + (ports.Any ? 0 : 1 << 4) + (r.Protocol == Proto.Any ? 0 : 1 << 2) + (r.Action == RuleAction.Deny ? 1 : 0);
+
+    /// <summary>Die oberen Stufen von <see cref="Score"/>: hohe Priorität, bestimmter Prozess, bestimmter Dienst – ohne Gegenstelle, Port,
+    /// Protokoll und Gleichstandsregel.</summary>
+    internal static int OwnerRank(Rule r) => (r.HighPriority ? 4 : 0) + (r.AnyProcess && r.Service.Length == 0 ? 0 : 2) + (r.Service.Length > 0 ? 1 : 0);
+
+    /// <summary>Nennt die Regel ihre Gegenstelle über Namen (Hosts oder Domains)? Nur solche Regeln hängen davon ab, welcher Name einer
+    /// Adresse gemeint ist.</summary>
+    internal static bool NamesRemote(Rule r) => r.Remote is RemoteKind.Hosts or RemoteKind.Domains;
+
+    /// <summary>Über welche der Namen eine passende Host- oder Domain-Regel greift: Bit i für hosts[i] (die ersten 31). -1, wenn eine
+    /// Host-Regel die Adresse selbst nennt – dann hängt sie an keinem Namen.</summary>
+    private static int NameMask(Compiled c, string[] hosts, string remoteText)
+    {
+        var mask = 0;
+        foreach (var n in c.Names)
+        {
+            if (c.Rule.Remote == RemoteKind.Hosts && n == remoteText) return -1;
+            for (var i = 0; i < hosts.Length && i < 31; i++)
+                if (c.Rule.Remote == RemoteKind.Hosts ? hosts[i] == n : DomainMatches(hosts[i], n)) mask |= 1 << i;
+        }
+        return mask;
+    }
+
+    /// <summary>Eine Adresse mit mehreren Namen (CDNs: Google liefert www.google.com und www.gstatic.com über dieselben Adressen aus) –
+    /// welcher Name gemeint ist, verrät der Verbindungsaufbau nicht. Ein Verbot, das nur über Namen greift, setzt dann aus, wenn eine
+    /// passende Erlauben-Regel mindestens gleichen Rangs (<see cref="OwnerRank"/>) einen anderen Namen dieser Adresse ausdrücklich nennt:
+    /// Sonst sperrte „gstatic.com verbieten“ auch das ausdrücklich erlaubte google.com. Allgemeine Erlauben-Regeln („jede Verbindung“)
+    /// heben ein Namens-Verbot nicht auf (wie bei Blocklisten); hohe Priorität und genauere Prozess- bzw. Dienstangaben gehen weiter vor.</summary>
+    private static bool Suspended(Compiled deny, int names, List<(Compiled C, int Names)> matched)
+    {
+        if (names <= 0) return false; // greift nicht über Namen (Adresse, jeder Server …): gilt für jeden Namen
+        var rank = OwnerRank(deny.Rule);
+        foreach (var (c, other) in matched)
+            if (c.Rule.Action == RuleAction.Allow && other > 0 && (other & ~names) != 0 && OwnerRank(c.Rule) >= rank) return true;
+        return false;
+    }
 
     public Decision Evaluate(Connection conn, DateTime now)
     {
         var hosts = conn.Hostnames.Count == 0 ? [] : conn.Hostnames.Select(h => h.ToLowerInvariant()).ToArray();
         var remoteText = conn.Remote.ToString();
-        Compiled? best = null;
-        var bestScore = -1;
         // Eine Blockliste sperrt, solange keine passende Erlauben-Regel ausdrücklich diese Gegenstelle nennt (Host, Domain,
         // Adresse) oder hohe Priorität hat. Allgemeine Erlauben-Regeln („jeder Server“, „lokales Netz“) überstimmen sie
         // nicht – sonst wäre jeder Browser, dem man „jede Verbindung“ erlaubt hat, von allen Blocklisten ausgenommen.
         var exempt = false;
+        // Passende Regeln; bei Host- und Domain-Regeln mit den Namen, über die sie greifen (siehe Suspended).
+        var matched = new List<(Compiled C, int Names)>();
         foreach (var c in _rules)
         {
             if (!Matches(c, conn, hosts, remoteText, now)) continue;
@@ -154,17 +192,27 @@ public sealed class RuleSet
             if (c.Rule.Action == RuleAction.Allow && (c.Rule.HighPriority
                 || (c.Rule.Remote is not (RemoteKind.Any or RemoteKind.LocalNet) && !(c.Rule.Remote == RemoteKind.DnsServers && _dnsServers == null))))
                 exempt = true;
+            matched.Add((c, NamesRemote(c.Rule) ? NameMask(c, hosts, remoteText) : 0));
+        }
+        Compiled? best = null;
+        int bestScore = -1, bestNames = 0;
+        foreach (var (c, names) in matched)
+        {
+            if (hosts.Length > 1 && c.Rule.Action == RuleAction.Deny && Suspended(c, names, matched)) continue;
             var s = Score(c.Rule, c.Ports);
-            if (s > bestScore) { best = c; bestScore = s; }
+            if (s > bestScore) { best = c; bestScore = s; bestNames = names; }
         }
 
         if (conn.Direction == Direction.Outgoing && !exempt && best?.Rule.Action != RuleAction.Deny && hosts.Length > 0)
         {
             foreach (var b in _blocklists)
-                foreach (var h in hosts)
-                    if (ListContains(b.Domains, h)) return new Decision(RuleAction.Deny, null, b);
+                for (var i = 0; i < hosts.Length; i++)
+                    if (ListContains(b.Domains, hosts[i])) return new Decision(RuleAction.Deny, null, b, i > 0 ? hosts[i] : null);
         }
-        return best == null ? default : new Decision(best.Rule.Action, best.Rule, null);
+        if (best == null) return default;
+        // Über einen anderen als den angezeigten (ersten) Namen gegriffen: diesen Namen nennen.
+        var via = bestNames > 0 && (bestNames & 1) == 0 ? hosts[System.Numerics.BitOperations.TrailingZeroCount(bestNames)] : null;
+        return new Decision(best.Rule.Action, best.Rule, null, via);
     }
 
     private static bool ListContains(HashSet<string> set, string host)

@@ -100,6 +100,7 @@
  "wants to accept an incoming connection from ": "şuradan gelen bir bağlantıyı kabul etmek istiyor: ",
  "  (local network)": "  (yerel ağ)",
  "  – no name known": "  – bilinen ad yok",
+ " – same address as {0}": " – {0} ile aynı adres",
  "unknown": "bilinmiyor",
  "Any connection": "Tüm bağlantılar",
  "Only port {0}": "Yalnızca port {0}",
@@ -510,5 +511,7 @@
  "{0} remotes · last {1}": "{0} uzak adres · son {1}",
  "Data volume from the history only": "Yalnızca geçmişten veri miktarı",
  "Data volume per day, programs found, {0} days": "Günlük veri miktarı, bulunan programlar, {0} gün",
- "Store package": "Store paketi"
+ "Store package": "Store paketi",
+ "SnitchBox cannot filter on Windows for ARM processors – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon, or on a PC with Snapdragon. The network driver (WinDivert) exists only for x64, and Windows for ARM does not load x64 drivers. You can view and edit rules, but nothing is filtered.": "SnitchBox, ARM işlemciler için Windows’ta filtreleme yapamaz – örneğin Apple çipli bir Mac’te UTM, Parallels veya VMware Fusion’da ya da Snapdragon’lu bir bilgisayarda. Ağ sürücüsü (WinDivert) yalnızca x64 için vardır ve ARM için Windows x64 sürücülerini yüklemez. Kuralları görüntüleyip düzenleyebilirsiniz, ancak hiçbir şey filtrelenmez.",
+ "SnitchBox runs on Windows for x64 processors only. On Windows for ARM – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon – the network driver cannot be loaded.": "SnitchBox yalnızca x64 işlemciler için Windows’ta çalışır. ARM için Windows’ta – örneğin Apple çipli bir Mac’te UTM, Parallels veya VMware Fusion’da – ağ sürücüsü yüklenemez."
 }

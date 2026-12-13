@@ -100,6 +100,7 @@
  "wants to accept an incoming connection from ": "vuole accettare una connessione in entrata da ",
  "  (local network)": "  (rete locale)",
  "  – no name known": "  – nessun nome noto",
+ " – same address as {0}": " – stesso indirizzo di {0}",
  "unknown": "sconosciuto",
  "Any connection": "Qualsiasi connessione",
  "Only port {0}": "Solo la porta {0}",
@@ -510,5 +511,7 @@
  "{0} remotes · last {1}": "{0} host remoti · ultima attività {1}",
  "Data volume from the history only": "Solo volume di dati dalla cronologia",
  "Data volume per day, programs found, {0} days": "Volume di dati al giorno, programmi trovati, {0} giorni",
- "Store package": "pacchetto Store"
+ "Store package": "pacchetto Store",
+ "SnitchBox cannot filter on Windows for ARM processors – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon, or on a PC with Snapdragon. The network driver (WinDivert) exists only for x64, and Windows for ARM does not load x64 drivers. You can view and edit rules, but nothing is filtered.": "SnitchBox non può filtrare su Windows per processori ARM, ad esempio in UTM, Parallels o VMware Fusion su un Mac con chip Apple o su un PC Snapdragon. Il driver di rete (WinDivert) esiste solo per x64 e Windows per ARM non carica driver x64. Puoi vedere e modificare le regole, ma non viene filtrato nulla.",
+ "SnitchBox runs on Windows for x64 processors only. On Windows for ARM – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon – the network driver cannot be loaded.": "SnitchBox funziona solo su Windows per processori x64. Su Windows per ARM – ad esempio in UTM, Parallels o VMware Fusion su un Mac con chip Apple – il driver di rete non può essere caricato."
 }

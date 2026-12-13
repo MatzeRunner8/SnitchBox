@@ -102,6 +102,10 @@ public static class RuleCleanup
         if (!PortSet.TryParse(w.Ports, out var wp) || !PortSet.TryParse(n.Ports, out var np) || (!wp.Any && !wp.SameAs(np))) return false;
         if (!ProcessCovers(w.Process, n.Process) || !RemoteCovers(w, n) || !Outlives(w, n)) return false;
         if (Exempts(n) && !Exempts(w)) return false; // n hielte eine Blockliste fern, w nicht
+        // Adressen mit mehreren Namen (RuleSet.Suspended): Eine Erlauben-Regel mit Namen setzt Namens-Verbote bis zu ihrem Rang aus, ein
+        // Namens-Verbot wird von Erlauben-Regeln ab seinem Rang ausgesetzt. Ohne n muss w das ebenso leisten bzw. darf nicht leichter aussetzen.
+        if (RuleSet.NamesRemote(n) && (n.Action == RuleAction.Allow || RuleSet.NamesRemote(w))
+            && !(RuleSet.NamesRemote(w) && RuleSet.OwnerRank(w) >= RuleSet.OwnerRank(n))) return false;
         int sw = RuleSet.Score(w, wp), sn = RuleSet.Score(n, np);
         if (sw > sn) return true; // w schlägt n ohnehin überall, wo n gilt
         foreach (var o in all)

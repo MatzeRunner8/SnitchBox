@@ -100,6 +100,7 @@
  "wants to accept an incoming connection from ": "受信接続を受け入れようとしています。接続元: ",
  "  (local network)": "  (ローカル ネットワーク)",
  "  – no name known": "  – 名前は不明",
+ " – same address as {0}": " – {0} と同じアドレス",
  "unknown": "不明",
  "Any connection": "すべての接続",
  "Only port {0}": "ポート {0} のみ",
@@ -510,5 +511,7 @@
  "{0} remotes · last {1}": "リモート ホスト {0} 件 · 最終通信 {1}",
  "Data volume from the history only": "履歴のデータ量のみ",
  "Data volume per day, programs found, {0} days": "1 日ごとのデータ量、見つかったプログラム、{0} 日間",
- "Store package": "ストア パッケージ"
+ "Store package": "ストア パッケージ",
+ "SnitchBox cannot filter on Windows for ARM processors – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon, or on a PC with Snapdragon. The network driver (WinDivert) exists only for x64, and Windows for ARM does not load x64 drivers. You can view and edit rules, but nothing is filtered.": "SnitchBox は ARM プロセッサ向け Windows ではフィルタリングできません (例: Apple シリコン搭載 Mac 上の UTM、Parallels、VMware Fusion、または Snapdragon 搭載 PC)。ネットワーク ドライバー (WinDivert) は x64 用しかなく、ARM 向け Windows は x64 ドライバーを読み込みません。ルールの表示と編集はできますが、フィルタリングは行われません。",
+ "SnitchBox runs on Windows for x64 processors only. On Windows for ARM – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon – the network driver cannot be loaded.": "SnitchBox は x64 プロセッサ向けの Windows でのみ動作します。ARM 向け Windows (例: Apple シリコン搭載 Mac 上の UTM、Parallels、VMware Fusion) ではネットワーク ドライバーを読み込めません。"
 }

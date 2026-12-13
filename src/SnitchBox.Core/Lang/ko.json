@@ -100,6 +100,7 @@
  "wants to accept an incoming connection from ": "다음 대상에서 들어오는 연결을 수락하려고 합니다: ",
  "  (local network)": "  (로컬 네트워크)",
  "  – no name known": "  – 알려진 이름 없음",
+ " – same address as {0}": " – {0}과(와) 같은 주소",
  "unknown": "알 수 없음",
  "Any connection": "모든 연결",
  "Only port {0}": "포트 {0}만",
@@ -510,5 +511,7 @@
  "{0} remotes · last {1}": "원격 주소 {0}개 · 마지막 {1}",
  "Data volume from the history only": "기록의 데이터 양만",
  "Data volume per day, programs found, {0} days": "일별 데이터 양, 찾은 프로그램, {0}일",
- "Store package": "스토어 패키지"
+ "Store package": "스토어 패키지",
+ "SnitchBox cannot filter on Windows for ARM processors – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon, or on a PC with Snapdragon. The network driver (WinDivert) exists only for x64, and Windows for ARM does not load x64 drivers. You can view and edit rules, but nothing is filtered.": "SnitchBox는 ARM 프로세서용 Windows에서는 필터링할 수 없습니다(예: Apple 실리콘 Mac의 UTM, Parallels, VMware Fusion 또는 Snapdragon PC). 네트워크 드라이버(WinDivert)는 x64용만 있으며 ARM용 Windows는 x64 드라이버를 로드하지 않습니다. 규칙은 보고 편집할 수 있지만 필터링은 되지 않습니다.",
+ "SnitchBox runs on Windows for x64 processors only. On Windows for ARM – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon – the network driver cannot be loaded.": "SnitchBox는 x64 프로세서용 Windows에서만 실행됩니다. ARM용 Windows(예: Apple 실리콘 Mac의 UTM, Parallels, VMware Fusion)에서는 네트워크 드라이버를 로드할 수 없습니다."
 }

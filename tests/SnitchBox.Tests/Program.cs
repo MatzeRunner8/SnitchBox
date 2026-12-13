@@ -1535,6 +1535,132 @@ Check(Loc.Normalize("pt-BR") == "pt" && Loc.Normalize("zh-Hans") == "zh" && Loc.
     Loc.Language = "de";
 }
 
+// ---- Adresse mit mehreren Namen (Build 47): Google liefert www.google.com und www.gstatic.com über dieselben Adressen aus. Bis Build 46
+// sperrte „gstatic.com verbieten“ auch das ausdrücklich erlaubte google.com – und trennte beim Anlegen des Verbots bestehende Verbindungen
+// zu www.google.com (Spotify-Anmeldung in einem Electron-Player lud danach kein reCAPTCHA mehr).
+{
+    const string App = @"C:\Apps\Player\Player.exe";
+    var sharedIp = IpKey.From(IPAddress.Parse("142.250.185.100"));
+    Connection Shared(params string[] names) => new()
+    {
+        ProcessPath = App, Pid = 300, Direction = Direction.Outgoing, Protocol = Proto.Tcp, Remote = sharedIp, Port = 443, Hostnames = names,
+    };
+    Rule AllowGoogle() => new() { Action = RuleAction.Allow, Process = App, Remote = RemoteKind.Domains, Targets = ["google.com"] };
+    Rule DenyGstatic(bool high = false) => new() { Action = RuleAction.Deny, Process = App, Remote = RemoteKind.Domains, Targets = ["gstatic.com"], HighPriority = high };
+    RuleSet Rules(params Rule[] rules)
+    {
+        var s = new Store();
+        s.Rules.AddRange(rules);
+        return RuleSet.Build(s, "b");
+    }
+
+    var allowGoogle = AllowGoogle();
+    var set = Rules(allowGoogle, DenyGstatic());
+    var both = set.Evaluate(Shared("www.google.com", "www.gstatic.com"), now);
+    Check(both.Action == RuleAction.Allow && both.Rule == allowGoogle && both.Name == null && both.Reason == allowGoogle.Describe(),
+        "eine Adresse, zwei Domains: das ausdrücklich erlaubte google.com gilt trotz Verbot für gstatic.com");
+    var reversed = set.Evaluate(Shared("www.gstatic.com", "www.google.com"), now);
+    Check(reversed.Action == RuleAction.Allow && reversed.Name == "www.google.com" && reversed.Reason.EndsWith("gleiche Adresse wie www.google.com"),
+        "… auch wenn gstatic.com der neueste Name der Adresse ist (der Grund nennt google.com): " + reversed.Reason);
+    Check(set.Evaluate(Shared("www.gstatic.com"), now).Action == RuleAction.Deny, "Adresse nur von gstatic.com: das Verbot gilt");
+    Check(set.Evaluate(Shared("www.google.com"), now).Action == RuleAction.Allow, "Adresse nur von google.com: erlaubt");
+    Check(set.Evaluate(Shared("www.gstatic.com", "fonts.gstatic.com"), now).Action == RuleAction.Deny, "alle Namen der Adresse verboten: das Verbot gilt");
+    Check(set.Evaluate(Shared("www.gstatic.com", "cdn.example.net"), now).Action == RuleAction.Deny, "ein weiterer Name ohne Erlauben-Regel hebt das Verbot nicht auf");
+    Check(Rules(AllowGoogle(), DenyGstatic(high: true)).Evaluate(Shared("www.google.com", "www.gstatic.com"), now).Action == RuleAction.Deny,
+        "Verbot mit hoher Priorität gilt auch bei gemeinsamer Adresse");
+    Check(Rules(new Rule { Action = RuleAction.Allow, Process = "", Remote = RemoteKind.Domains, Targets = ["google.com"] }, DenyGstatic())
+            .Evaluate(Shared("www.google.com", "www.gstatic.com"), now).Action == RuleAction.Deny,
+        "Verbot für das Programm schlägt eine Erlauben-Regel für jeden Prozess auch bei gemeinsamer Adresse");
+    var denyGstatic = DenyGstatic();
+    var generic = Rules(new Rule { Action = RuleAction.Allow, Process = App }, denyGstatic).Evaluate(Shared("www.google.com", "www.gstatic.com"), now);
+    Check(generic.Action == RuleAction.Deny && generic.Name == "www.gstatic.com" && generic.Reason == denyGstatic.Describe() + " – gleiche Adresse wie www.gstatic.com",
+        "„jede Verbindung“ hebt ein Namens-Verbot nicht auf; der Grund nennt den Namen, über den es greift: " + generic.Reason);
+    var wwwDenied = Rules(AllowGoogle(), DenyGstatic(), new Rule { Action = RuleAction.Deny, Process = App, Remote = RemoteKind.Hosts, Targets = ["www.google.com"] });
+    Check(wwwDenied.Evaluate(Shared("www.google.com", "www.gstatic.com"), now).Action == RuleAction.Deny,
+        "ist auch der erlaubte Name selbst verboten (genauere Host-Regel), bleibt es beim Verbot");
+    Check(wwwDenied.Evaluate(Shared("www.google.com", "mail.google.com", "www.gstatic.com"), now).Action == RuleAction.Allow,
+        "ein weiterer erlaubter Name derselben Adresse genügt");
+    Check(Rules(AllowGoogle(), new Rule { Action = RuleAction.Deny, Process = App, Remote = RemoteKind.Hosts, Targets = ["142.250.185.100"] })
+            .Evaluate(Shared("www.google.com", "www.gstatic.com"), now).Action == RuleAction.Deny,
+        "Host-Regel mit der Adresse selbst hängt an keinem Namen und gilt weiter");
+    Check(Rules(new Rule { Action = RuleAction.Allow, Process = App, Remote = RemoteKind.Addresses, Targets = ["142.250.0.0/15"] }, DenyGstatic())
+            .Evaluate(Shared("www.google.com", "www.gstatic.com"), now).Action == RuleAction.Deny,
+        "Erlauben-Regel nur für Adressen hebt ein Namens-Verbot nicht auf");
+    Check(Rules(new Rule { Action = RuleAction.Allow, Process = App, Remote = RemoteKind.Hosts, Targets = ["www.google.com"] },
+                new Rule { Action = RuleAction.Deny, Process = App, Remote = RemoteKind.Hosts, Targets = ["www.gstatic.com"] })
+            .Evaluate(Shared("www.gstatic.com", "www.google.com"), now).Action == RuleAction.Allow,
+        "Host-Regeln (Knöpfe im Netzwerkmonitor): der erlaubte Host gewinnt bei gemeinsamer Adresse");
+    var listed = new Store();
+    listed.Blocklists.Add(new Blocklist { Name = "Tracker", Domains = ["gstatic.com"] });
+    var byList = RuleSet.Build(listed, "b").Evaluate(Shared("www.google.com", "www.gstatic.com"), now);
+    Check(byList is { Action: RuleAction.Deny, Name: "www.gstatic.com", Blocklist.Name: "Tracker" } && byList.Reason == "Blockliste Tracker – gleiche Adresse wie www.gstatic.com",
+        "Blockliste über einen weiteren Namen der Adresse: der Grund nennt ihn: " + byList.Reason);
+    listed.Rules.Add(AllowGoogle());
+    Check(RuleSet.Build(listed, "b").Evaluate(Shared("www.google.com", "www.gstatic.com"), now).Action == RuleAction.Allow,
+        "ein ausdrücklich erlaubter Name derselben Adresse hält die Blockliste fern (wie bisher)");
+
+    // Ganzer Weg wie beim Nutzer: beide Namen lösen über den DNS-Server des Systems auf dieselbe Adresse auf, erst „google.com erlauben“,
+    // dann „gstatic.com verbieten“.
+    var p = new FakeProcs();
+    var e = NewEngine(p);
+    e.SetDnsServers([IpKey.From(IPAddress.Parse("192.168.1.1"))]);
+    void Resolve(ushort port, string name, params byte[][] addresses)
+    {
+        e.Process(V4(17, "192.168.1.10", "192.168.1.1", UdpSeg(port, 53, DnsQuery(name))), outMeta, out _);
+        e.Process(V4(17, "192.168.1.1", "192.168.1.10", UdpSeg(53, port, DnsAnswer(name, addresses.Select(a => ((ushort)1, a)).ToArray()))), inMeta, out _);
+    }
+    Resolve(60100, "www.google.com", [142, 250, 185, 100]);
+    Resolve(60101, "www.gstatic.com", [142, 250, 185, 100], [142, 250, 185, 99]);
+    var gstaticOnly = IpKey.From(IPAddress.Parse("142.250.185.99"));
+    Check(e.Hosts.Lookup(sharedIp).SequenceEqual(["www.gstatic.com", "www.google.com"]) && e.Hosts.Lookup(gstaticOnly).SequenceEqual(["www.gstatic.com"]),
+        "gemeinsame Adresse: beide Namen gemerkt, der neueste zuerst");
+    (RuleSet Before, RuleSet After)? change = null;
+    e.RulesApplied = (b, a) => change = (b, a);
+    e.Mutate(s => s.Rules.Add(AllowGoogle()));
+    e.Mutate(s => s.Rules.Add(DenyGstatic()));
+    // Wie FilterService.OnRulesApplied: getrennt wird, was erst die Änderung verbietet (mit den Namen, die SnitchBox zur Adresse kennt).
+    bool NewlyDenied(IpKey remote)
+    {
+        var c = new Connection { ProcessPath = App, Pid = 300, Direction = Direction.Outgoing, Protocol = Proto.Tcp, Remote = remote, Port = 443, Hostnames = e.Hosts.Lookup(remote) };
+        return change is { } ch && ch.After.Evaluate(c, now).Action == RuleAction.Deny && ch.Before.Evaluate(c, now).Action != RuleAction.Deny;
+    }
+    Check(!NewlyDenied(sharedIp), "neues Verbot für gstatic.com trennt keine bestehende Verbindung zur gemeinsamen Adresse (google.com ist erlaubt)");
+    Check(NewlyDenied(gstaticOnly), "… wohl aber eine zur Adresse, die nur gstatic.com gehört");
+    p.Ports[(true, 50400)] = new ProcessInfo(300, App);
+    p.Ports[(true, 50401)] = new ProcessInfo(300, App);
+    Check(e.Process(V4(6, "192.168.1.10", "142.250.185.100", TcpSyn(50400, 443, 1)), outMeta, out _) == Verdict.Pass, "neue Verbindung zur gemeinsamen Adresse geht durch");
+    // Monitorzeilen gelten je Programm und Hostname (dem neuesten Namen der Adresse), nicht je Adresse.
+    var sharedRow = e.History.Snapshot().Single(r => r.Template.Remote == sharedIp);
+    Check(sharedRow.Allowed == true && sharedRow.Host == "www.gstatic.com" && sharedRow.Reason.EndsWith("gleiche Adresse wie www.google.com"),
+        "Monitor: gemeinsame Adresse erlaubt, der Grund nennt google.com: " + sharedRow.Reason);
+    Check(e.Process(V4(6, "192.168.1.10", "142.250.185.99", TcpSyn(50401, 443, 1)), outMeta, out _) == Verdict.Reject, "Verbindung zur Adresse nur von gstatic.com wird abgelehnt");
+
+    // Aufräumen ändert auch bei gemeinsamen Adressen keine Entscheidung.
+    var svc = Path.Combine(@"C:\Windows", "System32", "svchost.exe");
+    Connection Svc(params string[] names) => new()
+    {
+        ProcessPath = svc, Service = "DiagTrack", Pid = 900, Direction = Direction.Outgoing, Protocol = Proto.Tcp, Remote = sharedIp, Port = 443, Hostnames = names,
+    };
+    var hostDenySvc = new Rule { Action = RuleAction.Deny, Process = svc, Service = "DiagTrack", Remote = RemoteKind.Hosts, Targets = ["telemetry.example.com"] };
+    var domainDeny = new Rule { Action = RuleAction.Deny, Process = svc, Remote = RemoteKind.Domains, Targets = ["example.com"] };
+    var otherAllow = new Rule { Action = RuleAction.Allow, Process = svc, Remote = RemoteKind.Domains, Targets = ["other.example"] };
+    Check(Rules(hostDenySvc, domainDeny, otherAllow).Evaluate(Svc("telemetry.example.com", "cdn.other.example"), now).Action == RuleAction.Deny
+          && Rules(domainDeny, otherAllow).Evaluate(Svc("telemetry.example.com", "cdn.other.example"), now).Action == RuleAction.Allow
+          && !RuleCleanup.MakesRedundant(domainDeny, hostDenySvc, [hostDenySvc, domainDeny, otherAllow]),
+        "Aufräumen: Namens-Verbot für einen Dienst bleibt neben einem rangniedrigeren Domain-Verbot (das bei gemeinsamer Adresse leichter aussetzt)");
+    var hostAllowSvc = new Rule { Action = RuleAction.Allow, Process = svc, Service = "DiagTrack", Remote = RemoteKind.Hosts, Targets = ["a.example.com"] };
+    var domainAllow = new Rule { Action = RuleAction.Allow, Process = svc, Remote = RemoteKind.Domains, Targets = ["example.com"] };
+    var hostDenyB = new Rule { Action = RuleAction.Deny, Process = svc, Service = "DiagTrack", Remote = RemoteKind.Hosts, Targets = ["b.example.com"] };
+    Check(Rules(hostAllowSvc, domainAllow, hostDenyB).Evaluate(Svc("a.example.com", "b.example.com"), now).Action == RuleAction.Allow
+          && Rules(domainAllow, hostDenyB).Evaluate(Svc("a.example.com", "b.example.com"), now).Action == RuleAction.Deny
+          && !RuleCleanup.MakesRedundant(domainAllow, hostAllowSvc, [hostAllowSvc, domainAllow, hostDenyB]),
+        "Aufräumen: Erlauben-Regel für einen Dienst bleibt neben einer rangniedrigeren Domain-Regel (nur sie setzt das gleichrangige Verbot aus)");
+    var hostAllow = new Rule { Action = RuleAction.Allow, Process = App, Remote = RemoteKind.Hosts, Targets = ["www.google.com"] };
+    var domainAllowApp = AllowGoogle();
+    Check(RuleCleanup.MakesRedundant(domainAllowApp, hostAllow, [hostAllow, domainAllowApp]),
+        "Aufräumen: Host-Regel neben gleichrangiger Domain-Regel bleibt überflüssig");
+}
+
 // ---- Routenverfolgung, Länder-Datenbank, Weltkarte (Build 40)
 GeoTraceTests.Run(Check);
 

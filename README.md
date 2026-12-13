@@ -112,11 +112,19 @@ Going back to Build 12: Build 13 converts the factory rules into a form Build 12
   SnitchBox asks once about its outgoing queries (the factory rule then does not open port 53 to every server).
 - Blocklists also block programs that are allowed “any connection”. Only allow rules with high priority
   or for exactly this host, domain or address take precedence.
+- One address, several names (CDNs such as Google serve www.google.com and www.gstatic.com from the same addresses): which name
+  a connection is meant for cannot be seen when it is set up. A rule that denies by host or domain then stays inactive if an allow
+  rule of at least the same rank (priority, program, service) explicitly names another name of that address – otherwise “deny
+  gstatic.com” would also block the explicitly allowed google.com. Allow rules for “any connection” or for addresses do not lift a
+  deny by name; deny rules with high priority still apply. If a rule applies through a name other than the one shown, the reason
+  names it (“… – same address as www.gstatic.com”).
 - Host names come only from DNS answers to allowed, observed queries – and, without a local resolver, only from the system’s
   DNS servers – so that no program can give an address a false name. With encrypted DNS (DoH) the IP address is shown.
 
 ## Limitations
 
+- Windows for ARM is not supported – e.g. UTM, Parallels or VMware Fusion on a Mac with Apple silicon, or Snapdragon PCs: the
+  network driver (WinDivert) exists only for x64, and Windows for ARM does not load x64 drivers. SnitchBox says so at start.
 - Not filtered: ICMP, traffic on the local machine (loopback), incoming UDP, and incoming connections to ports no program
   listens on (port scans, forwarding to virtual machines) – the Windows Firewall decides about those.
 - SnitchBox determines the program behind a connection via the local port (socket events, Windows port tables). Against

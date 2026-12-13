@@ -632,6 +632,39 @@ download, world map, trace route through the VM’s NAT, English UI after switch
 - 8 new core tests (449 in total), 1 new text in all 12 languages.
 - Known, not changed: with exactly one remote it says “1 remotes” / “1 Gegenstellen”.
 
+## Build 47 – domain rules for addresses with several names
+Observed by the user (Electron player with a Spotify login): first “allow google.com”, four seconds later “deny gstatic.com” for the same
+program. Afterwards the log said “Verbindung getrennt (jetzt verboten): … www.google.com:443”, the login page loaded no reCAPTCHA and
+“Continue” did nothing.
+- Cause: SnitchBox knows host names only from DNS answers (address → up to six names, newest first, shared by all programs). A host or
+  domain rule matched as soon as any name of the address matched. Google serves www.google.com and www.gstatic.com from the same
+  addresses – both rules matched with the same rank, and on a tie “Deny” wins. The same when the deny rule was created: closing existing
+  connections evaluates with the same rules and the names of the address – and closed the connections to www.google.com.
+- New (RuleSet.Evaluate/Suspended): if an address has several names, a deny rule that applies only through names stays inactive when a
+  matching allow rule of at least the same rank (high priority, specific program, specific service) explicitly names another name of that
+  address (host or domain). Still applying: deny rules with high priority, deny rules for a program against allow rules for any process,
+  denies by name against “any connection” and against address rules, host rules naming the address itself, blocklists (an explicitly
+  allowed name already exempted the address there). Closing connections when a rule is created follows automatically.
+- Reason with the name: if a rule or blocklist applies through a name other than the shown (newest) name of the address, the reason ends
+  with “ – same address as <name>” (Network Monitor, “taking precedence” notice). The log entry for closed connections now names the rule.
+- Cleanup (RuleCleanup.MakesRedundant) no longer removes a name rule whose role for shared addresses a lower-ranked rule does not take over.
+- Limitation: which name is really meant would only show in the TLS handshake (SNI) – encrypted with QUIC, hidden with ECH, often split
+  over two TCP segments by Chrome. Until then, a name denied for a shared address also gets through when another name of that address is
+  explicitly allowed.
+- 25 new core tests (474 in total), 1 new text in all 12 languages.
+
+## Build 48 – recognising Windows for ARM
+User feedback with a screenshot: in UTM on a Mac, SnitchBox reported “Windows blocks loading the driver (e.g. core isolation or policy)”
+(error 1275). Cause: on a Mac with Apple silicon, UTM runs Windows for ARM. The WinDivert driver exists only for x64, and Windows for ARM
+does not load x64 kernel drivers – not even when SnitchBox itself runs emulated as an x64 program.
+- **App:** Native.IsArm64Windows asks for the real machine with IsWow64Process2 (under emulation PROCESSOR_ARCHITECTURE would say
+  “AMD64”). On ARM64, SnitchBox no longer tries to load the driver and says instead why it cannot filter here (UTM, Parallels, VMware
+  Fusion on Apple silicon, Snapdragon PCs); rules can still be viewed and edited.
+- **Installer:** the same query instead of environment variables; on ARM64 an understandable message instead of “this PC: …”.
+- README (limitations): Windows for ARM is not supported. 2 new texts in all 12 languages.
+- Checked on x64: both queries report “not ARM”, the installer allows the installation. Not tested on ARM (no device).
+
 ## Open
 - SNI evaluation with DoH.
+- Names from the TLS handshake (SNI) as a choice among the DNS names of an address, so that shared addresses become unambiguous (Build 47).
 - Deliberately not implemented (user’s decision): protection while SnitchBox is not running (persistent WFP filters at boot time).

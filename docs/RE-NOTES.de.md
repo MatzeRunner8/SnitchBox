@@ -662,6 +662,41 @@ Ländertabelle laden, Weltkarte, Route verfolgen durch das NAT der VM, englische
 - 8 neue Kern-Tests (449 insgesamt), 1 neuer Text in allen 12 Sprachen.
 - Bekannt, nicht geändert: Bei genau einer Gegenstelle steht „1 Gegenstellen“ / „1 remotes“.
 
+## Build 47 – Domain-Regeln bei Adressen mit mehreren Namen
+Beobachtet beim Nutzer (Electron-Player mit Spotify-Anmeldung): erst „google.com erlauben“, vier Sekunden später „gstatic.com verbieten“
+für dasselbe Programm. Danach stand im Protokoll „Verbindung getrennt (jetzt verboten): … www.google.com:443“, die Anmeldeseite lud kein
+reCAPTCHA mehr, „Weiter“ reagierte nicht.
+- Ursache: Hostnamen kennt SnitchBox nur aus DNS-Antworten (Adresse → bis zu sechs Namen, der neueste zuerst, für alle Programme
+  gemeinsam). Eine Host- oder Domain-Regel passte, sobald irgendein Name der Adresse passte. Google liefert www.google.com und
+  www.gstatic.com über dieselben Adressen aus – beide Regeln passten, beide hatten denselben Rang, und bei Gleichstand gewinnt
+  „Verbieten“. Ebenso beim Anlegen des Verbots: Das Trennen bestehender Verbindungen bewertet mit denselben Regeln und den Namen der
+  Adresse – und trennte die Verbindungen zu www.google.com.
+- Neu (RuleSet.Evaluate/Suspended): Hat eine Adresse mehrere Namen, setzt ein Verbot, das nur über Namen greift, aus, wenn eine passende
+  Erlauben-Regel mindestens gleichen Rangs (hohe Priorität, bestimmtes Programm, bestimmter Dienst) einen anderen Namen dieser Adresse
+  ausdrücklich nennt (Host oder Domain). Es gelten weiter: Verbote mit hoher Priorität, Verbote für ein Programm gegen Erlauben-Regeln für
+  jeden Prozess, Namens-Verbote gegen „jede Verbindung“ und gegen Adress-Regeln, Host-Regeln mit der Adresse selbst, Blocklisten (dort
+  nahm ein ausdrücklich erlaubter Name die Adresse schon bisher aus). Das Trennen beim Anlegen einer Regel folgt von selbst.
+- Grund mit Namen: Greift eine Regel oder Blockliste über einen anderen als den angezeigten (neuesten) Namen der Adresse, endet der Grund
+  mit „ – gleiche Adresse wie <Name>“ (Netzwerkmonitor, Hinweis „Vorrang hat“). Das Protokoll beim Trennen nennt jetzt auch die Regel.
+- Aufräumen (RuleCleanup.MakesRedundant) entfernt keine Namens-Regel mehr, deren Rolle bei gemeinsamen Adressen eine rangniedrigere
+  Regel nicht übernimmt.
+- Grenze: Welcher Name wirklich gemeint ist, verriete erst der TLS-Handshake (SNI) – bei QUIC verschlüsselt, mit ECH verborgen, bei
+  Chrome oft auf zwei TCP-Segmente verteilt. Bis dahin kommt bei einer gemeinsamen Adresse mit einem ausdrücklich erlaubten Namen auch
+  ein dort verbotener Name durch.
+- 25 neue Kern-Tests (474 insgesamt), 1 neuer Text in allen 12 Sprachen.
+
+## Build 48 – Windows für ARM klar erkennen
+Rückmeldung des Nutzers mit Bildschirmfoto: In UTM auf einem Mac meldete SnitchBox „Windows blockiert das Laden des Treibers (z. B. durch
+Kernisolierung oder Richtlinie)“ (Fehler 1275). Ursache: Auf einem Mac mit Apple-Chip läuft in UTM Windows für ARM. Den WinDivert-Treiber
+gibt es nur für x64, und Windows für ARM lädt keine x64-Kerneltreiber – auch nicht, wenn SnitchBox selbst als x64-Programm emuliert läuft.
+- **App:** Native.IsArm64Windows fragt die echte Maschine mit IsWow64Process2 ab (unter Emulation stünde in PROCESSOR_ARCHITECTURE
+  „AMD64“). Auf ARM64 versucht SnitchBox den Treiber gar nicht erst zu laden und sagt stattdessen, warum hier nicht gefiltert werden kann
+  (UTM, Parallels, VMware Fusion auf Apple-Chip, Snapdragon-PCs); Regeln bleiben ansehbar und bearbeitbar.
+- **Installer:** dieselbe Abfrage statt der Umgebungsvariablen; auf ARM64 eine verständliche Meldung statt „dieser PC: …“.
+- README (Grenzen): Windows für ARM wird nicht unterstützt. 2 neue Texte in allen 12 Sprachen.
+- Geprüft auf x64: beide Abfragen melden „kein ARM“, der Installer lässt die Installation zu. Auf ARM nicht getestet (kein Gerät).
+
 ## Offen
 - SNI-Auswertung bei DoH.
+- Namen aus dem TLS-Handshake (SNI) als Auswahl unter den DNS-Namen einer Adresse, damit gemeinsame Adressen eindeutig werden (Build 47).
 - Bewusst nicht umgesetzt (Entscheidung des Nutzers): Schutz ohne laufendes SnitchBox (dauerhafte WFP-Filter beim Hochfahren).

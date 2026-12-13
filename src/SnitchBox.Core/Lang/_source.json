@@ -1,4 +1,5 @@
 {
+ "SnitchBox runs on Windows for x64 processors only. On Windows for ARM – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon – the network driver cannot be loaded.": "SnitchBox läuft nur auf Windows für x64-Prozessoren. Auf Windows für ARM – etwa in UTM, Parallels oder VMware Fusion auf einem Mac mit Apple-Chip – lässt sich der Netzwerktreiber nicht laden.",
  "SnitchBox runs on Windows x64 only (this PC: {0}).": "SnitchBox läuft nur auf Windows x64 (dieser PC: {0}).",
  "Copying SnitchBox …": "Kopiere SnitchBox …",
  "Creating shortcuts …": "Lege Verknüpfungen an …",
@@ -55,6 +56,7 @@
  "{0} · Updater ({1})": "{0} · Updater ({1})",
  "{0} · Updater": "{0} · Updater",
  "Blocklist ": "Blockliste ",
+ " – same address as {0}": " – gleiche Adresse wie {0}",
  "Once": "Einmal",
  "Until Quit": "Bis zum Beenden",
  "Until Restart": "Bis zum Neustart",
@@ -219,6 +221,7 @@
  "The browser could not be opened. The address is:\n{0}": "Der Browser ließ sich nicht öffnen. Die Adresse lautet:\n{0}",
  "{0} differs from the original and cannot be replaced: {1}": "{0} weicht vom Original ab und lässt sich nicht ersetzen: {1}",
  "{0} is not the original: {1}": "{0} ist nicht das Original: {1}",
+ "SnitchBox cannot filter on Windows for ARM processors – for example in UTM, Parallels or VMware Fusion on a Mac with Apple silicon, or on a PC with Snapdragon. The network driver (WinDivert) exists only for x64, and Windows for ARM does not load x64 drivers. You can view and edit rules, but nothing is filtered.": "SnitchBox kann auf Windows für ARM-Prozessoren nicht filtern – etwa in UTM, Parallels oder VMware Fusion auf einem Mac mit Apple-Chip oder auf einem PC mit Snapdragon. Den Netzwerktreiber (WinDivert) gibt es nur für x64, und Windows für ARM lädt keine x64-Treiber. Regeln lassen sich ansehen und bearbeiten, gefiltert wird aber nicht.",
  "Access denied – SnitchBox needs administrator rights.": "Zugriff verweigert – SnitchBox braucht Administratorrechte.",
  "The driver file WinDivert64.sys was not found (removed by antivirus?).": "Die Treiberdatei WinDivert64.sys wurde nicht gefunden (vom Virenscanner entfernt?).",
  "Windows rejects the driver signature.": "Windows lehnt die Signatur des Treibers ab.",
