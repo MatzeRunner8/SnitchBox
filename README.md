@@ -31,7 +31,7 @@ or `SnitchBox.exe` (single file, requires the .NET Desktop Runtime 10). Both nee
 ## Features
 
 - Alert window for every new connection: program (with its digital signature checked by Windows: valid, invalid or unsigned), host name, port; lifetime (Once … Forever) and scope (any connection, port, domain, host)
-- Modes: Alert Mode, Silent Mode “allow all” / “deny all”; network filter on/off (with a warning before turning it off or quitting)
+- Modes: Alert Mode, Silent Mode “allow all” / “deny all”, “Block Internet” (every connection to the internet is denied – even by allow rules –, the local network keeps working; existing internet connections are cut); network filter on/off (with a warning before turning it off or quitting)
 - Windows services in svchost.exe shown and ruled individually (e.g. deny telemetry “DiagTrack”, keep Windows Update)
 - Rule list and Network Monitor grouped by type with headings – AI, browsers, office and creative, development, VPN and security, communication, music and media, games, drivers and hardware, Windows, other programs; nothing is hidden, and grouping can be switched off in the settings
 - Windows programs with understandable names and icons: “Windows service host” instead of svchost.exe, “Start menu”, “Windows Search”, “Telemetry: compatibility” (CompatTelRunner.exe), “Tips and suggestions” and many more; programs without an icon of their own get one by type (system, shell, search, settings, security, telemetry, tips/ads, installation, command line)

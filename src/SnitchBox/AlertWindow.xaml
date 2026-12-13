@@ -11,7 +11,23 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
-    <StackPanel Margin="24,20,24,22">
+    <!-- Bei geringer Auflösung: Fenster höchstens so hoch wie der Bildschirm; der Inhalt rollt, die Knöpfe bleiben sichtbar. -->
+    <DockPanel Margin="24,20,24,22">
+        <StackPanel DockPanel.Dock="Bottom">
+            <!-- Rot verbietet, Grün erlaubt -->
+            <Grid Margin="0,22,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="DenyButton" Style="{StaticResource DenyButton}" FontSize="15" Padding="14,10" Content="{l:L de='_Verbieten', en='_Deny'}" Click="Deny_Click"/>
+                <Button x:Name="AllowButton" Grid.Column="2" Style="{StaticResource AllowButton}" FontSize="15" Padding="14,10" Content="{l:L de='_Erlauben', en='_Allow'}" Click="Allow_Click"/>
+            </Grid>
+            <TextBlock x:Name="WaitingText" Margin="0,12,0,0" Style="{StaticResource Dim}" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel>
         <!-- Wer will wohin -->
         <DockPanel>
             <Image x:Name="IconImage" Width="56" Height="56" DockPanel.Dock="Left" Margin="0,2,16,0" VerticalAlignment="Top"/>
@@ -54,17 +70,7 @@
             <ComboBox x:Name="LifetimeBox" Width="230"/>
         </StackPanel>
         <TextBlock x:Name="UnknownHint" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,10,0,0" Style="{StaticResource Dim}"/>
-
-        <!-- Rot verbietet, Grün erlaubt -->
-        <Grid Margin="0,22,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Button x:Name="DenyButton" Style="{StaticResource DenyButton}" FontSize="15" Padding="14,10" Content="{l:L de='_Verbieten', en='_Deny'}" Click="Deny_Click"/>
-            <Button x:Name="AllowButton" Grid.Column="2" Style="{StaticResource AllowButton}" FontSize="15" Padding="14,10" Content="{l:L de='_Erlauben', en='_Allow'}" Click="Allow_Click"/>
-        </Grid>
-        <TextBlock x:Name="WaitingText" Margin="0,12,0,0" Style="{StaticResource Dim}" HorizontalAlignment="Center"/>
-    </StackPanel>
+        </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
 </Window>

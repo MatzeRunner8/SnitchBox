@@ -753,6 +753,7 @@ internal sealed class Tray : IDisposable
     {
         OperationMode.SilentAllow => Loc.T("Stiller Modus – alles erlauben", "Silent Mode – Allow All"),
         OperationMode.SilentDeny => Loc.T("Stiller Modus – alles verbieten", "Silent Mode – Deny All"),
+        OperationMode.BlockInternet => Loc.T("Internet sperren – nur lokal", "Block Internet – Local Only"),
         _ => Loc.T("Warnmodus – nachfragen", "Alert Mode – Ask"),
     };
 

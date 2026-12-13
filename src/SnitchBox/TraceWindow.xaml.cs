@@ -624,7 +624,7 @@ public partial class TraceWindow : Window
     private void NamesBox_Click(object sender, RoutedEventArgs e)
     {
         var on = NamesBox.IsChecked == true;
-        App.Engine.Mutate(s => s.Settings.TraceResolveNames = on);
+        App.Engine.SaveUiSetting(s => s.TraceResolveNames = on);
         if (!on) { _lookups.Clear(); _names.Clear(); }
         Refresh();
     }
@@ -638,7 +638,7 @@ public partial class TraceWindow : Window
             if (!await DownloadCountries(true)) return;
             MapBox.IsChecked = true;
         }
-        App.Engine.Mutate(s => s.Settings.TraceShowMap = on);
+        App.Engine.SaveUiSetting(s => s.TraceShowMap = on);
         ShowMap(on);
         Refresh();
     }

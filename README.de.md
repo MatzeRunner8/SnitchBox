@@ -31,7 +31,7 @@ oder `SnitchBox.exe` (eine Datei, braucht die .NET Desktop Runtime 10). Beide br
 ## Funktionen
 
 - Warnfenster je neuer Verbindung: Programm (mit von Windows geprüfter Signatur: gültig, ungültig oder nicht signiert), Hostname, Port; Gültigkeit (Einmal … Für immer) und Reichweite (jede Verbindung, Port, Domain, Host)
-- Betriebsarten: Warnmodus, Stiller Modus „alles erlauben“ / „alles verbieten“; Netzwerkfilter ein/aus (mit Warnung vor dem Ausschalten und Beenden)
+- Betriebsarten: Warnmodus, Stiller Modus „alles erlauben“ / „alles verbieten“, „Internet sperren“ (jede Verbindung ins Internet verboten – auch gegen Erlauben-Regeln –, das lokale Netz bleibt nutzbar; bestehende Internetverbindungen werden getrennt); Netzwerkfilter ein/aus (mit Warnung vor dem Ausschalten und Beenden)
 - Windows-Dienste in svchost.exe einzeln sehen und regeln (z. B. Telemetrie „DiagTrack“ verbieten, Windows Update behalten)
 - Regelliste und Netzwerkmonitor nach Art gruppiert, mit Überschriften – KI, Browser, Office und Kreativ, Entwicklung, VPN und Sicherheit, Kommunikation, Musik und Medien, Spiele, Treiber und Hardware, Windows, andere Programme; ausgeblendet wird nichts, und die Gruppierung lässt sich in den Einstellungen abschalten
 - Windows-Programme mit verständlichem Namen und Symbol: „Windows-Diensthost“ statt svchost.exe, „Startmenü“, „Windows-Suche“, „Telemetrie: Kompatibilität“ (CompatTelRunner.exe), „Tipps und Vorschläge“ und viele mehr; Programme ohne eigenes Symbol bekommen eines nach ihrer Art (System, Oberfläche, Suche, Einstellungen, Sicherheit, Telemetrie, Tipps/Werbung, Installation, Kommandozeile)

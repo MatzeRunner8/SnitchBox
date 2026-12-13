@@ -156,6 +156,7 @@ public partial class AlertWindow : Window
 
         SetWaiting(waiting);
         var area = SystemParameters.WorkArea;
+        ScreenFit.LimitDialog(this, null); // nie höher als der Bildschirm – die Knöpfe bleiben erreichbar
         Left = area.Right - Width - 24;
         Top = area.Top + 24;
     }

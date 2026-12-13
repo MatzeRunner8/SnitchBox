@@ -690,6 +690,37 @@ User request: compile the WinDivert driver for ARM64 ourselves, so SnitchBox can
 - **Confirmed on ARM (2026-12-13):** in the UTM VM (Windows 11 Home 26100 for ARM64, test mode) SnitchBox 49 runs with “Filter active”,
   prompts and creates rules – the self-compiled driver loads, and the emulated x64 WinDivert.dll talks to it.
 
+## Build 50 – “Block Internet”, windows for small screens
+User requests: SnitchBox had problems at low resolutions and always started rather large; new mode “Block Internet”.
+- **Mode “Block Internet – Local Only”** (OperationMode.BlockInternet, violet): every connection to a remote outside the local network
+  (AddressRange.LocalNet: private ranges, link-local, multicast, ULA) is denied – before all rules, even against high-priority allow rules
+  and for SnitchBox itself; incoming connections from the internet are dropped even when “monitor incoming” is off. In the local
+  network the rules apply; without a rule it is allowed, without a prompt. Implemented in the rule set (RuleSet.BlockInternet,
+  Decision.Internet, reason “Internet blocked”), so the packet path, the Network Monitor, pending alerts and cutting existing
+  connections when switching (old rule set allows, new one denies) all decide the same way. The header shows “Internet blocked”;
+  selectable in the window and in the tray menu.
+- **Main window:** remembers size, position and “maximized” (GetWindowPlacement when closing, SetWindowPlacement when opening) and then
+  fits completely into the work area of its screen; on first start at most 92 % of the work area, centred (WindowFit, tested). On small
+  screens the minimum size drops to the work area.
+- **Alert and rule editor:** never taller than the screen; the content scrolls, “Deny/Allow” and “Cancel/Save” stay visible at the bottom.
+- **Network Monitor:** the bottom bar overlapped in a narrow window (“Trace Route” over “World Map”); now the buttons on the right take
+  precedence and the search field shrinks (110–270 px).
+- Fixed after the adversarial review (workflow with reviewers and verifiers):
+  - The networks of the own adapters (on-link prefixes, IPv6 /48 or longer, IPv4 /16 or longer, no tunnels) also count as local –
+    otherwise a NAS, printer or Mac reached via the home network's global IPv6 address would have been blocked and cut.
+  - Incoming IPv6 connections from the internet were only marked but never cut when “monitor incoming” was off (ResetIfMarked
+    skipped them); “Block Internet” now cuts them too.
+  - When the filter is turned back on in “Block Internet”, or SnitchBox starts in that mode, existing internet connections are cut
+    (compared with an empty rule set, RuleSet.Empty).
+  - First start on a small screen: the minimum size now follows the computed size; before, Windows enforced the minimum size and the
+    window stuck out past the right edge and under the taskbar.
+  - Remembered position on a screen with different scaling: SetWindowPlacement twice, so the size doesn't grow or shrink by the DPI
+    ratio on every start.
+  - Window position and pure view settings (world map, per day, trace: names/map) are saved without rebuilding the rules
+    (Engine.SaveUiSetting); before, every close discarded the flow cache and “once” allowed UDP streams were held again.
+- 20 new core tests (494 in total), 3 new texts in all 12 languages. Checked in the UI harness at 900 × 540 (German, Russian) and with a
+  limited alert height.
+
 ## Open
 - SNI evaluation with DoH.
 - Names from the TLS handshake (SNI) as a choice among the DNS names of an address, so that shared addresses become unambiguous (Build 47).

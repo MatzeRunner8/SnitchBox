@@ -44,6 +44,8 @@ internal static class Ui
 
     // Kräftige Farben, die auf hellem wie dunklem Grund lesbar sind.
     public static readonly Brush Allow = B(0x2E, 0xA0, 0x43), Deny = B(0xE0, 0x38, 0x3E), Ask = B(0xE0, 0x8A, 0x2E), NoRule = B(0x80, 0x80, 0x80), None = Brushes.Transparent;
+    /// <summary>Betriebsart „Internet sperren“ (violett – unterscheidet sich von Rot = „alles verbieten“).</summary>
+    public static readonly Brush Block = B(0x8B, 0x5C, 0xF6);
 
     private static readonly Brush Blue = B(0x2E, 0x8B, 0xE6), Gray = B(0x8A, 0x93, 0x9E);
 
@@ -117,11 +119,12 @@ internal static class Ui
         : KnownApps.Of(path) is { } app ? app.Label(path)
         : WindowsProcesses.Of(path)?.Label;
 
-    /// <summary>Farbe der Betriebsart: Orange fragt nach, Grün erlaubt alles, Rot verbietet alles.</summary>
+    /// <summary>Farbe der Betriebsart: Orange fragt nach, Grün erlaubt alles, Rot verbietet alles, Violett sperrt das Internet.</summary>
     public static Brush ModeBrush(OperationMode m) => m switch
     {
         OperationMode.SilentAllow => Allow,
         OperationMode.SilentDeny => Deny,
+        OperationMode.BlockInternet => Block,
         _ => Ask,
     };
 
@@ -295,6 +298,16 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Title = App.Title + (App.DemoMode ? " – Demo" : "");
+        // Lage: zuletzt benutzte Größe, sonst passend zum Bildschirm – nie größer als der Arbeitsbereich (geringe Auflösung, hohe Skalierung).
+        SourceInitialized += (_, _) =>
+        {
+            if (ScreenFit.Restore(this, App.Engine.Read(s => s.Settings.MainWindow))) WindowState = WindowState.Maximized;
+        };
+        Closing += (_, _) =>
+        {
+            if (ScreenFit.Capture(this) is { } bounds && bounds != App.Engine.Read(s => s.Settings.MainWindow))
+                App.Engine.SaveUiSetting(s => s.MainWindow = bounds);
+        };
         if (Ui.AppIcon() is { } icon) Icon = icon;
 
         _loading = true;
@@ -377,11 +390,13 @@ public partial class MainWindow : Window
         if (App.DemoMode)
             StatusText.Text = Loc.T("Demo: erfundene Verbindungen, kein Treiber", "Demo: made-up connections, no driver");
         else if (App.Service.Running)
-            StatusText.Text = s.FilterEnabled ? Loc.T("Filter aktiv", "Filter active") : Loc.T("Filter aus – alles wird durchgelassen", "Filter off – everything passes");
+            StatusText.Text = !s.FilterEnabled ? Loc.T("Filter aus – alles wird durchgelassen", "Filter off – everything passes")
+                : s.Mode == OperationMode.BlockInternet ? Loc.T("Internet gesperrt", "Internet blocked")
+                : Loc.T("Filter aktiv", "Filter active");
         else
             StatusText.Text = App.Service.Error ?? Loc.T("Treiber läuft nicht", "Driver not running");
         // Grün: geschützt. Rot: es wird nicht gefiltert (Filter aus oder Treiber fehlt). Orange nur im Demo-Modus.
-        StatusPill.Background = App.DemoMode ? Ui.Ask : App.Service.Running && s.FilterEnabled ? Ui.Allow : Ui.Deny;
+        StatusPill.Background = App.DemoMode ? Ui.Ask : App.Service.Running && s.FilterEnabled ? (s.Mode == OperationMode.BlockInternet ? Ui.Block : Ui.Allow) : Ui.Deny;
         // Auf der Taskleiste wie im Infobereich: rotes Schild, solange nicht gefiltert wird.
         if ((App.Filtering(s.FilterEnabled) ? Ui.AppIcon() : ShieldIcon.WindowIcon) is { } icon && !ReferenceEquals(Icon, icon)) Icon = icon;
     }
@@ -940,7 +955,7 @@ public partial class MainWindow : Window
     private void MapToggle_Click(object sender, RoutedEventArgs e)
     {
         var on = MapToggle.IsChecked == true;
-        App.Engine.Mutate(s => s.Settings.MonitorMap = on);
+        App.Engine.SaveUiSetting(s => s.MonitorMap = on);
         ApplyMonitorView();
         if (on && ConnectionList.ItemsSource is IEnumerable<ConnectionRow> rows) UpdateMonitorMap(rows.Select(r => r.Record));
     }
@@ -948,7 +963,7 @@ public partial class MainWindow : Window
     private void DaysToggle_Click(object sender, RoutedEventArgs e)
     {
         var on = DaysToggle.IsChecked == true;
-        App.Engine.Mutate(s => s.Settings.MonitorDays = on);
+        App.Engine.SaveUiSetting(s => s.MonitorDays = on);
         ApplyMonitorView();
         if (on) UpdateDayChart();
         else DrawChart();

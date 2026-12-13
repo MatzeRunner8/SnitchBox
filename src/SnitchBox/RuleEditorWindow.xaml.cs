@@ -20,6 +20,8 @@ public partial class RuleEditorWindow : Window
     internal RuleEditorWindow(Rule rule, bool isNew)
     {
         InitializeComponent();
+        // Nie höher als der Bildschirm des Hauptfensters (geringe Auflösung): die Felder rollen, die Knöpfe bleiben sichtbar.
+        SourceInitialized += (_, _) => ScreenFit.LimitDialog(this, Owner);
         _source = rule;
         Result = rule;
         Title = isNew ? Loc.T("Neue Regel", "New Rule") : Loc.T("Regel bearbeiten", "Edit Rule");

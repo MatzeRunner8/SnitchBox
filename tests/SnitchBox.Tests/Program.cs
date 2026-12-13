@@ -1670,6 +1670,88 @@ HistoryTests.Run(Check);
 // ---- Paket-Signatur von Store-Apps (Build 46)
 StorePackageTests.Run(Check);
 
+// ---- Betriebsart „Internet sperren“ (Build 50)
+{
+    var bp = new FakeProcs();
+    var bs = new Store();
+    bs.Settings.Mode = OperationMode.BlockInternet;
+    var bclock = now;
+    var be = new FirewallEngine(bs, bp, "boot", () => bclock) { SelfPath = @"C:\SnitchBox.exe", Injector = (_, _) => { } };
+    bp.Ports[(true, 51000)] = new ProcessInfo(700, @"C:\Apps\browser.exe");
+    be.Mutate(s => s.Rules.Add(new Rule { Action = RuleAction.Allow, Process = @"C:\Apps\browser.exe", HighPriority = true }));
+    Check(be.Process(V4(6, "192.168.1.10", "93.184.216.34", TcpSyn(51000, 443, 1)), outMeta, out var brst) == Verdict.Reject && brst != null,
+        "Internet sperren: Internet verboten trotz Erlauben-Regel mit hoher Priorität");
+    Check(be.Alerts.Count == 0, "Internet sperren: keine Nachfrage");
+    var brow = be.History.Snapshot().FirstOrDefault(r => r.Remote.ToString() == "93.184.216.34");
+    Check(brow is { Allowed: false } && brow.Reason == Loc.T("Internet gesperrt", "Internet blocked"), "Internet sperren: Grund im Netzwerkmonitor");
+    bp.Ports[(true, 51001)] = new ProcessInfo(701, @"C:\Apps\nas.exe");
+    Check(be.Process(V4(6, "192.168.1.10", "192.168.1.20", TcpSyn(51001, 445, 1)), outMeta, out _) == Verdict.Pass && be.Alerts.Count == 0,
+        "Internet sperren: lokales Netz ohne Regel erlaubt, ohne Nachfrage");
+    bp.Ports[(true, 51002)] = new ProcessInfo(702, @"C:\Apps\printer.exe");
+    be.Mutate(s => s.Rules.Add(new Rule { Action = RuleAction.Deny, Process = @"C:\Apps\printer.exe" }));
+    Check(be.Process(V4(6, "192.168.1.10", "192.168.1.30", TcpSyn(51002, 9100, 1)), outMeta, out _) == Verdict.Reject,
+        "Internet sperren: im lokalen Netz gelten Verbieten-Regeln weiter");
+    bp.Ports[(true, 51003)] = new ProcessInfo(1, @"C:\SnitchBox.exe");
+    Check(be.Process(V4(6, "192.168.1.10", "93.184.216.34", TcpSyn(51003, 443, 1)), outMeta, out _) == Verdict.Reject,
+        "Internet sperren: auch SnitchBox selbst kommt nicht ins Internet");
+    bp.Ports[(false, 51004)] = new ProcessInfo(700, @"C:\Apps\browser.exe");
+    Check(be.Process(V4(17, "192.168.1.10", "8.8.8.8", UdpSeg(51004, 443, [1])), outMeta, out _) == Verdict.Drop, "Internet sperren: UDP (QUIC) verworfen");
+    be.Mutate(s => s.Settings.MonitorIncoming = false);
+    Check(be.Process(V4(6, "8.8.4.4", "192.168.1.10", TcpSyn(60000, 3389, 1)), inMeta, out _) == Verdict.Drop,
+        "Internet sperren: eingehend aus dem Internet verworfen, auch ohne Überwachung eingehender Verbindungen");
+    Check(be.Process(V4(6, "192.168.1.77", "192.168.1.10", TcpSyn(60001, 3389, 1)), inMeta, out _) == Verdict.Pass,
+        "Internet sperren: eingehend aus dem lokalen Netz unverändert");
+    var bconn = new Connection { ProcessPath = @"C:\Apps\browser.exe", Direction = Direction.Outgoing, Protocol = Proto.Tcp,
+                                 Remote = IpKey.From(IPAddress.Parse("93.184.216.34")), Port = 443 };
+    bs.Settings.Mode = OperationMode.Alert;
+    var rsAlert = RuleSet.Build(bs, "boot");
+    bs.Settings.Mode = OperationMode.BlockInternet;
+    var rsBlock = RuleSet.Build(bs, "boot");
+    Check(rsAlert.Evaluate(bconn, now).Action == RuleAction.Allow && rsBlock.Evaluate(bconn, now) is { Action: RuleAction.Deny, Internet: true },
+        "Internet sperren: beim Umschalten gilt eine offene Internet-Verbindung als neu verboten (wird getrennt)");
+    // Netze der eigenen Adapter (globales IPv6-Präfix des Heimnetzes) zählen als lokal.
+    AddressRange.TryParse("2a02:810d:1234:5600::/64", out var homeNet);
+    var rsHome = RuleSet.Build(bs, "boot", null, [homeNet]);
+    Check(!rsHome.BlocksInternet(IpKey.From(IPAddress.Parse("2a02:810d:1234:5600::42"))) && rsHome.BlocksInternet(IpKey.From(IPAddress.Parse("2a02:810d:1234:5700::42")))
+          && rsBlock.BlocksInternet(IpKey.From(IPAddress.Parse("2a02:810d:1234:5600::42"))),
+        "Internet sperren: das eigene IPv6-Netz (NAS über globale Adresse) bleibt erreichbar, fremde Netze nicht");
+    be.SetLocalPrefixes([homeNet]);
+    bp.Ports[(true, 51006)] = new ProcessInfo(701, @"C:\Apps\nas.exe");
+    Check(be.Process(V6(6, "2a02:810d:1234:5600::10", "2a02:810d:1234:5600::20", TcpSyn(51006, 445, 1)), outMeta, out _) == Verdict.Pass,
+        "Internet sperren: Paketweg lässt das eigene IPv6-Netz durch");
+    // Filter wieder an, während „Internet sperren“ gilt: „vorher“ ist leer, damit bestehende Internetverbindungen getrennt werden.
+    (RuleSet B, RuleSet A)? bchange = null;
+    be.RulesApplied = (b, a) => bchange = (b, a);
+    be.Mutate(s => s.Settings.FilterEnabled = false);
+    be.Mutate(s => s.Settings.FilterEnabled = true);
+    Check(bchange is { } bc && bc.B.Evaluate(bconn, now).Action != RuleAction.Deny && bc.A.Evaluate(bconn, now) is { Internet: true },
+        "Internet sperren: beim Wiedereinschalten des Filters gelten Internetverbindungen als neu verboten");
+    be.RulesApplied = null;
+    // Reine Ansichts-Einstellungen bauen die Regeln nicht neu auf (Flow-Cache bleibt, „einmal“ erlaubte Ströme fragen nicht erneut).
+    var gen = be.CurrentRules;
+    be.SaveUiSetting(s => s.MainWindow = new WindowBounds { Left = 1, Top = 2, Right = 300, Bottom = 400 });
+    Check(ReferenceEquals(gen, be.CurrentRules) && be.Read(s => s.Settings.MainWindow) == new WindowBounds { Left = 1, Top = 2, Right = 300, Bottom = 400 },
+        "Fensterlage speichern ohne Neuaufbau der Regeln; Lage mit Wertgleichheit");
+    be.Mutate(s => s.Settings.Mode = OperationMode.Alert);
+    bp.Ports[(true, 51005)] = new ProcessInfo(700, @"C:\Apps\browser.exe");
+    Check(be.Process(V4(6, "192.168.1.10", "93.184.216.34", TcpSyn(51005, 443, 1)), outMeta, out _) == Verdict.Pass,
+        "Internet sperren aus: die Erlauben-Regel gilt wieder");
+}
+
+// ---- Fenster passend zum Bildschirm (Build 50)
+{
+    var work = new PixelRect(0, 0, 1024, 728);
+    var f1 = WindowFit.Fit(new PixelRect(100, 100, 100 + 1280, 100 + 780), work, true);
+    Check(f1 == new PixelRect(41, 29, 41 + 942, 29 + 669), $"Fenster: erster Start auf kleinem Bildschirm verkleinert und mittig ({f1})");
+    var f2 = WindowFit.Fit(new PixelRect(0, 0, 800, 600), new PixelRect(0, 0, 2560, 1400), true);
+    Check(f2 == new PixelRect(880, 400, 1680, 1000), $"Fenster: erster Start auf großem Bildschirm – Größe bleibt, mittig ({f2})");
+    var f3 = WindowFit.Fit(new PixelRect(900, 500, 900 + 1280, 500 + 780), work, false);
+    Check(f3 == new PixelRect(0, 0, 1024, 728), $"Fenster: gemerkte Lage größer als der Bildschirm passt hinein ({f3})");
+    var f4 = WindowFit.Fit(new PixelRect(-3000, 200, -2200, 800), work, false);
+    Check(f4 == new PixelRect(0, 128, 800, 728), $"Fenster: Lage auf abgestecktem Bildschirm zurückgeholt ({f4})");
+    Check(WindowFit.Fit(new PixelRect(5, 5, 50, 50), new PixelRect(0, 0, 0, 0), true) == new PixelRect(5, 5, 50, 50), "Fenster: ohne Arbeitsbereich unverändert");
+}
+
 try { Directory.Delete(Paths.Override!, true); } catch { }
 Console.WriteLine(failed == 0 ? $"Alle {count} Prüfungen bestanden." : $"{failed} von {count} Prüfungen fehlgeschlagen.");
 return failed == 0 ? 0 : 1;

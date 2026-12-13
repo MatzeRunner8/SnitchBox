@@ -11,7 +11,9 @@ public enum Proto { Any, Tcp, Udp }
 public enum RemoteKind { Any, LocalNet, Addresses, Domains, Hosts, DnsServers }
 public enum LifetimeKind { Forever, UntilQuit, UntilRestart, Timed }
 /// <summary>Betriebsart wie im Original: Warnfenster zeigen oder still erlauben/verbieten.</summary>
-public enum OperationMode { Alert, SilentAllow, SilentDeny }
+/// <summary>Betriebsart. <see cref="BlockInternet"/>: jede Verbindung ins Internet verboten – auch wenn eine Regel sie erlaubt –, das lokale
+/// Netz bleibt nutzbar (dort gelten die Regeln, ohne Regel wird erlaubt, ohne Nachfrage).</summary>
+public enum OperationMode { Alert, SilentAllow, SilentDeny, BlockInternet }
 
 public sealed class Rule
 {
@@ -172,12 +174,25 @@ public sealed class Settings
     public bool TraceShowMap { get; set; }
     /// <summary>Oberflächensprache (zweibuchstabiger Code); null = wie Windows.</summary>
     public string? Language { get; set; }
+    /// <summary>Lage und Größe des Hauptfensters beim letzten Schließen (Bildschirmpunkte wie GetWindowPlacement); null = noch nie
+    /// geschlossen – dann startet es passend zum Bildschirm.</summary>
+    public WindowBounds? MainWindow { get; set; }
     /// <summary>Build, in dem zuletzt vor einem unsicheren Autostart-Ziel gewarnt wurde (einmal je Build).</summary>
     public int AutostartWarnedBuild { get; set; }
     public bool FactoryRulesCreated { get; set; }
     /// <summary>Stand der Werksregeln; ältere Stände werden beim Start angepasst (siehe <see cref="FactoryRules.Ensure"/>).</summary>
     public int FactoryRulesVersion { get; set; }
     public bool FirstRunDone { get; set; }
+}
+
+/// <summary>Normale Lage eines Fensters (auch wenn es maximiert war) und ob es maximiert war.</summary>
+public sealed record WindowBounds
+{
+    public int Left { get; set; }
+    public int Top { get; set; }
+    public int Right { get; set; }
+    public int Bottom { get; set; }
+    public bool Maximized { get; set; }
 }
 
 public sealed class Blocklist

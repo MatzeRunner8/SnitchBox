@@ -725,6 +725,38 @@ Wunsch des Nutzers: den WinDivert-Treiber selbst für ARM64 übersetzen, damit S
 - **Auf ARM bestätigt (2026-12-13):** In der UTM-VM (Windows 11 Home 26100 für ARM64, Testmodus) läuft SnitchBox 49 mit „Filter aktiv“,
   fragt nach und legt Regeln an – der selbst übersetzte Treiber lädt, und die emulierte x64-WinDivert.dll spricht ihn an.
 
+## Build 50 – „Internet sperren“, Fenster für kleine Bildschirme
+Wünsche des Nutzers: SnitchBox machte bei geringer Auflösung Probleme und startete immer recht groß; neuer Modus „Internet sperren“.
+- **Betriebsart „Internet sperren – nur lokal“** (OperationMode.BlockInternet, violett): Jede Verbindung zu einer Gegenstelle außerhalb des
+  lokalen Netzes (AddressRange.LocalNet: private Bereiche, Link-Local, Multicast, ULA) ist verboten – vor allen Regeln, auch gegen
+  Erlauben-Regeln mit hoher Priorität und für SnitchBox selbst; eingehende Verbindungen aus dem Internet werden auch dann verworfen,
+  wenn „eingehende überwachen“ aus ist. Im lokalen Netz gelten die Regeln, ohne Regel wird erlaubt, ohne Nachfrage. Umgesetzt im
+  Regelsatz (RuleSet.BlockInternet, Decision.Internet, Grund „Internet gesperrt“), damit Paketweg, Netzwerkmonitor, offene Nachfragen und
+  das Trennen bestehender Verbindungen beim Umschalten (alter Regelsatz erlaubt, neuer verbietet) einheitlich entscheiden. Die Kopfzeile
+  zeigt „Internet gesperrt“; Auswahl im Fenster und im Menü des Infobereichs.
+- **Hauptfenster:** merkt sich Größe, Lage und „maximiert“ (GetWindowPlacement beim Schließen, SetWindowPlacement beim Öffnen) und passt
+  dann ganz in den Arbeitsbereich seines Bildschirms; beim ersten Start höchstens 92 % des Arbeitsbereichs, mittig (WindowFit, getestet).
+  Auf kleinen Bildschirmen sinkt die Mindestgröße auf den Arbeitsbereich.
+- **Rückfrage und Regel-Editor:** nie höher als der Bildschirm; der Inhalt rollt, „Verbieten/Erlauben“ bzw. „Abbrechen/Sichern“ bleiben unten
+  sichtbar.
+- **Netzwerkmonitor:** Die untere Leiste überlappte bei schmalem Fenster („Route verfolgen“ über „Weltkarte“); jetzt haben die Knöpfe rechts
+  Vorrang und das Suchfeld schrumpft (110–270 px).
+- Nach der Gegenprüfung (Workflow mit Prüfern und Gegenprüfern) behoben:
+  - Als lokal gelten auch die Netze der eigenen Adapter (On-Link-Präfixe, IPv6 ab /48, IPv4 ab /16, keine Tunnel) – sonst wären NAS,
+    Drucker oder ein Mac über die globale IPv6-Adresse des Heimnetzes (FritzBox, Telekom) gesperrt und getrennt worden.
+  - Eingehende IPv6-Verbindungen aus dem Internet wurden bei ausgeschalteter Überwachung eingehender Verbindungen nur vorgemerkt,
+    aber nie getrennt (ResetIfMarked übersprang sie); jetzt trennt „Internet sperren“ auch sie.
+  - Geht der Filter in „Internet sperren“ wieder an oder startet SnitchBox schon so, werden bestehende Internetverbindungen getrennt
+    (Vergleich mit leerem Regelsatz, RuleSet.Empty).
+  - Erster Start auf kleinem Bildschirm: Die Mindestgröße folgt jetzt der berechneten Größe; vorher erzwang Windows die Mindestgröße,
+    und das Fenster ragte über den rechten Rand und unter die Taskleiste.
+  - Gemerkte Lage auf einem Bildschirm mit anderer Skalierung: SetWindowPlacement zweimal, damit die Größe nicht bei jedem Start um das
+    DPI-Verhältnis wächst oder schrumpft.
+  - Fensterlage und reine Ansichts-Einstellungen (Weltkarte, Je Tag, Route: Namen/Karte) werden ohne Neuaufbau der Regeln gespeichert
+    (Engine.SaveUiSetting); vorher verfiel bei jedem Schließen der Flow-Cache, und „einmal“ erlaubte UDP-Ströme wurden erneut angehalten.
+- 20 neue Kern-Tests (494 insgesamt), 3 neue Texte in allen 12 Sprachen. Im Testgerüst bei 900 × 540 (deutsch, russisch) und mit
+  begrenzter Höhe der Rückfrage geprüft.
+
 ## Offen
 - SNI-Auswertung bei DoH.
 - Namen aus dem TLS-Handshake (SNI) als Auswahl unter den DNS-Namen einer Adresse, damit gemeinsame Adressen eindeutig werden (Build 47).

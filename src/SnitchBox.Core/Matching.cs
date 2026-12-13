@@ -5,9 +5,9 @@ namespace SnitchBox.Core;
 /// <summary>Ergebnis der Regelsuche; ohne Treffer entscheidet die Betriebsart. <paramref name="Name"/>: der Hostname, über den die Regel
 /// bzw. Blockliste gegriffen hat – gesetzt, wenn das nicht der angezeigte Name der Verbindung (ihr erster) ist, sondern ein anderer Name
 /// derselben Adresse (dann steht er in <see cref="Reason"/>, sonst sähe etwa „www.google.com – Verbieten zu Domain gstatic.com“ rätselhaft aus).</summary>
-public readonly record struct Decision(RuleAction? Action, Rule? Rule, Blocklist? Blocklist, string? Name = null)
+public readonly record struct Decision(RuleAction? Action, Rule? Rule, Blocklist? Blocklist, string? Name = null, bool Internet = false)
 {
-    public string Reason => (Rule != null ? Rule.Describe()
+    public string Reason => Internet ? Loc.T("Internet gesperrt", "Internet blocked") : (Rule != null ? Rule.Describe()
         : Blocklist != null ? Loc.T("Blockliste ", "Blocklist ") + Blocklist.Name
         : "") + (Name != null && (Rule != null || Blocklist != null) ? Loc.F(" – gleiche Adresse wie {0}", " – same address as {0}", Name) : "");
 }
@@ -36,16 +36,36 @@ public sealed class RuleSet
     private readonly Blocklist[] _blocklists;
     private readonly IReadOnlySet<IpKey>? _dnsServers;
 
-    private RuleSet(Compiled[] rules, Blocklist[] lists, IReadOnlySet<IpKey>? dnsServers)
+    /// <summary>Betriebsart „Internet sperren“: jede Gegenstelle außerhalb des lokalen Netzes ist verboten, vor allen Regeln.</summary>
+    public bool BlockInternet { get; }
+
+    private readonly AddressRange[] _localPrefixes;
+
+    private RuleSet(Compiled[] rules, Blocklist[] lists, IReadOnlySet<IpKey>? dnsServers, bool blockInternet, AddressRange[] localPrefixes)
     {
         _rules = rules;
         _blocklists = lists;
         _dnsServers = dnsServers;
+        BlockInternet = blockInternet;
+        _localPrefixes = localPrefixes;
+    }
+
+    /// <summary>Ohne Regeln und ohne Sperre – als „vorher“, wenn der Filter gerade erst angeht (dann gilt alles jetzt Verbotene als neu).</summary>
+    public static RuleSet Empty { get; } = new([], [], null, false, []);
+
+    /// <summary>Ist die Gegenstelle durch „Internet sperren“ verboten? Lokal sind die privaten Bereiche (<see cref="AddressRange.LocalNet"/>)
+    /// und die Netze der eigenen Adapter – etwa das globale IPv6-Präfix des Heimnetzes, über das NAS und Drucker erreichbar sind.</summary>
+    public bool BlocksInternet(IpKey remote)
+    {
+        if (!BlockInternet || AddressRange.IsLocal(remote)) return false;
+        foreach (var p in _localPrefixes) if (p.Contains(remote)) return false;
+        return true;
     }
 
     /// <param name="dnsServers">Die DNS-Server des Systems für Regeln mit <see cref="RemoteKind.DnsServers"/>.
     /// null heißt „nie ermittelt“ (Tests, Demo) – dann passt jede Adresse; eine leere Menge heißt „keine“.</param>
-    public static RuleSet Build(Store store, string bootId, IReadOnlySet<IpKey>? dnsServers = null)
+    /// <param name="localPrefixes">Netze der eigenen Adapter (On-Link-Präfixe), die „Internet sperren“ als lokal behandelt.</param>
+    public static RuleSet Build(Store store, string bootId, IReadOnlySet<IpKey>? dnsServers = null, IReadOnlyList<AddressRange>? localPrefixes = null)
     {
         var list = new List<Compiled>();
         foreach (var r in store.Rules)
@@ -65,7 +85,8 @@ public sealed class RuleSet
                 c.Names = r.Targets.Select(t => t.Trim().TrimEnd('.').ToLowerInvariant()).Where(t => t.Length > 0).ToArray();
             list.Add(c);
         }
-        return new RuleSet(list.ToArray(), store.Blocklists.Where(b => b.Enabled && b.Domains.Count > 0).ToArray(), dnsServers);
+        return new RuleSet(list.ToArray(), store.Blocklists.Where(b => b.Enabled && b.Domains.Count > 0).ToArray(), dnsServers,
+                           store.Settings.Mode == OperationMode.BlockInternet, localPrefixes?.ToArray() ?? []);
     }
 
     public static bool DomainMatches(string host, string domain) =>
@@ -177,6 +198,8 @@ public sealed class RuleSet
 
     public Decision Evaluate(Connection conn, DateTime now)
     {
+        // „Internet sperren“ geht allem vor – auch Regeln mit hoher Priorität und „jede Verbindung erlauben“.
+        if (BlocksInternet(conn.Remote)) return new Decision(RuleAction.Deny, null, null, Internet: true);
         var hosts = conn.Hostnames.Count == 0 ? [] : conn.Hostnames.Select(h => h.ToLowerInvariant()).ToArray();
         var remoteText = conn.Remote.ToString();
         // Eine Blockliste sperrt, solange keine passende Erlauben-Regel ausdrücklich diese Gegenstelle nennt (Host, Domain,

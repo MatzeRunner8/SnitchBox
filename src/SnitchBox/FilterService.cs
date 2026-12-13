@@ -193,7 +193,10 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         // Noch verboten und Filter an? (Inzwischen wieder erlaubt, Netzwerkfilter aus oder – bei eingehenden – deren Überwachung
         // abgeschaltet: nicht trennen; die Engine ließe eine solche Verbindung jetzt auch neu zu.)
         var (filterOn, incomingOn) = _engine?.Read(s => (s.Settings.FilterEnabled, s.Settings.MonitorIncoming)) ?? (false, false);
-        if (_engine is not { } engine || !filterOn || (conn.Direction == Direction.Incoming && !incomingOn) || engine.Evaluate(conn).Action != RuleAction.Deny)
+        var decision = _engine?.Evaluate(conn);
+        // Eingehende ohne Überwachung nicht trennen – außer „Internet sperren“ verbietet sie (Decision.Internet).
+        if (_engine is null || !filterOn || (conn.Direction == Direction.Incoming && !incomingOn && decision?.Internet != true)
+            || decision?.Action != RuleAction.Deny)
         {
             lock (_killGate)
             {
@@ -248,7 +251,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                     if (path == null || (engine.SelfPath.Length > 0 && path.Equals(engine.SelfPath, StringComparison.OrdinalIgnoreCase))) return null;
                     listeners ??= Native.ListeningTcpPorts();
                     var incoming = listeners.TryGetValue((v6, localPort), out var owner) && owner == pid;
-                    if (incoming && !incomingFiltered) return null;
+                    if (incoming && !incomingFiltered && !after.BlocksInternet(remote)) return null;
                     var conn = new Connection
                     {
                         ProcessPath = path, Pid = pid, Service = ServiceFor(pid, path), Protocol = Proto.Tcp, Remote = remote,
@@ -455,6 +458,9 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         Running = true;
         Error = null;
         Log.Write("Netzwerkfilter läuft");
+        // Startet SnitchBox schon mit „Internet sperren“, trennen: bestehende Internetverbindungen (vor dem Start aufgebaut).
+        if (_engine is { } started && started.Read(st => st.Settings.FilterEnabled && st.Settings.Mode == OperationMode.BlockInternet))
+            OnRulesApplied(RuleSet.Empty, started.CurrentRules);
         return true;
     }
 
@@ -531,15 +537,26 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
             {
                 var servers = new List<IpKey>();
                 var own = new List<IpKey>();
+                var prefixes = new List<AddressRange>();
                 foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                     var props = ni.GetIPProperties();
                     foreach (var a in props.DnsAddresses) servers.Add(IpKey.From(a));
-                    foreach (var u in props.UnicastAddresses) own.Add(IpKey.From(u.Address));
+                    foreach (var u in props.UnicastAddresses)
+                    {
+                        own.Add(IpKey.From(u.Address));
+                        // Netz des Adapters (On-Link-Präfix) für „Internet sperren“: etwa das globale IPv6-/64 des Heimnetzes. Keine Tunnel
+                        // (Teredo, 6to4) und keine zu kurzen Präfixe – sonst zählte ein großer Teil des Internets als lokal.
+                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel || u.Address.IsIPv6LinkLocal) continue;
+                        var v6 = u.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+                        if (u.PrefixLength < (v6 ? 48 : 16) || u.PrefixLength > (v6 ? 128 : 32)) continue;
+                        if (AddressRange.TryParse($"{u.Address}/{u.PrefixLength}", out var range)) prefixes.Add(range);
+                    }
                 }
                 servers.AddRange(PolicyDnsServers());
                 _engine?.SetDnsServers(servers, own);
+                _engine?.SetLocalPrefixes(prefixes);
             }
             catch (Exception e)
             {

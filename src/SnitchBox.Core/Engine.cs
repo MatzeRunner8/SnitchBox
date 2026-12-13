@@ -487,10 +487,11 @@ public sealed class FirewallEngine
         List<(byte[], PacketMeta)> inject = [];
         (string, long) snapshot;
         RuleSet before, after;
-        bool filtering;
+        bool filtering, wasFiltering;
         lock (_gate)
         {
             before = _rules;
+            wasFiltering = _store.Settings.FilterEnabled;
             change(_store);
             Rebuild();
             Reevaluate(inject);
@@ -501,7 +502,8 @@ public sealed class FirewallEngine
         }
         _store.Write(snapshot);
         Send(inject);
-        if (filtering) RulesApplied?.Invoke(before, after);
+        // Geht der Filter gerade wieder an, während „Internet sperren“ gilt: alles Verbotene ist neu verboten (bestehende Verbindungen trennen).
+        if (filtering) RulesApplied?.Invoke(!wasFiltering && after.BlockInternet ? RuleSet.Empty : before, after);
         RulesChanged?.Invoke();
         AlertsChanged?.Invoke();
     }
@@ -523,13 +525,14 @@ public sealed class FirewallEngine
         var now = _now();
         (bool, string)? Decide(Connection c)
         {
-            if (IsSelf(c.ProcessPath)) return (true, "");
+            if (IsSelf(c.ProcessPath) && !_rules.BlocksInternet(c.Remote)) return (true, "");
             var d = _rules.Evaluate(c, now);
             if (d.Action is { } a) return (a == RuleAction.Allow, d.Reason);
             return s.Mode switch
             {
                 OperationMode.SilentAllow => (true, Loc.T("Stiller Modus: alles erlauben", "Silent mode: allow all")),
                 OperationMode.SilentDeny => (false, Loc.T("Stiller Modus: alles verbieten", "Silent mode: deny all")),
+                OperationMode.BlockInternet => (true, Loc.T("Internet gesperrt – lokales Netz erlaubt", "Internet blocked – local network allowed")),
                 _ => null,
             };
         }
@@ -574,8 +577,44 @@ public sealed class FirewallEngine
 
     private void Rebuild()
     {
-        _rules = RuleSet.Build(_store, BootId, _dnsServers);
+        _rules = RuleSet.Build(_store, BootId, _dnsServers, _localPrefixes);
         _generation++;
+    }
+
+    private AddressRange[] _localPrefixes = [];
+
+    /// <summary>Aktueller Regelsatz (etwa für einen Trennlauf direkt nach dem Start des Filters).</summary>
+    public RuleSet CurrentRules { get { lock (_gate) return _rules; } }
+
+    /// <summary>Netze der eigenen Adapter (On-Link-Präfixe) – sie zählen bei „Internet sperren“ als lokal. Leer ändert nichts (Netzwechsel).</summary>
+    public void SetLocalPrefixes(IEnumerable<AddressRange> prefixes)
+    {
+        var list = prefixes.Distinct().ToArray();
+        if (list.Length == 0) return;
+        List<(byte[], PacketMeta)> inject = [];
+        lock (_gate)
+        {
+            if (list.Length == _localPrefixes.Length && !list.Except(_localPrefixes).Any()) return;
+            _localPrefixes = list;
+            Rebuild();
+            Reevaluate(inject);
+            RefreshHistory();
+        }
+        Send(inject);
+        AlertsChanged?.Invoke();
+    }
+
+    /// <summary>Nur für die Oberfläche (Fensterlage, Ansicht des Netzwerkmonitors …): ändern und speichern, ohne die Regeln neu aufzubauen.
+    /// Mutate verwürfe dabei alle zwischengespeicherten Entscheidungen – „einmal“ erlaubte UDP-Ströme fragten dann erneut nach.</summary>
+    public void SaveUiSetting(Action<Settings> change)
+    {
+        (string, long) snapshot;
+        lock (_gate)
+        {
+            change(_store.Settings);
+            snapshot = _store.Snapshot();
+        }
+        _store.Write(snapshot);
     }
 
     private void Send(List<(byte[] Packet, PacketMeta Meta)> inject)
@@ -626,7 +665,9 @@ public sealed class FirewallEngine
         lock (_gate)
         {
             var s = _store.Settings;
-            if (!s.FilterEnabled || (incoming && !s.MonitorIncoming)) return Verdict.Pass;
+            if (!s.FilterEnabled) return Verdict.Pass;
+            // Eingehend ohne Überwachung läuft durch – außer „Internet sperren“ ist an und die Gegenstelle liegt im Internet.
+            if (incoming && !s.MonitorIncoming) return _rules.BlocksInternet(key.Remote) ? Verdict.Drop : Verdict.Pass;
             var now = _now();
             if (_flows.TryGetValue(key, out var flow) && flow.Generation == _generation && flow.Expires > now)
             {
@@ -655,7 +696,8 @@ public sealed class FirewallEngine
                 };
                 bool? allow;
                 var reason = "";
-                if (IsSelf(proc.Path)) allow = true;
+                // SnitchBox selbst darf immer – außer ins Internet, solange „Internet sperren“ an ist.
+                if (IsSelf(proc.Path) && !_rules.BlocksInternet(conn.Remote)) allow = true;
                 else
                 {
                     var d = _rules.Evaluate(conn, now);
@@ -664,10 +706,16 @@ public sealed class FirewallEngine
                     {
                         RuleAction.Allow => true,
                         RuleAction.Deny => false,
-                        _ => s.Mode switch { OperationMode.SilentAllow => true, OperationMode.SilentDeny => false, _ => null },
+                        _ => s.Mode switch
+                        {
+                            OperationMode.SilentAllow or OperationMode.BlockInternet => true, // bei „Internet sperren“: lokales Netz ohne Regel
+                            OperationMode.SilentDeny => false,
+                            _ => null,
+                        },
                     };
                     if (d.Action == null && allow != null)
-                        reason = allow == true ? Loc.T("Stiller Modus: alles erlauben", "Silent mode: allow all") : Loc.T("Stiller Modus: alles verbieten", "Silent mode: deny all");
+                        reason = s.Mode == OperationMode.BlockInternet ? Loc.T("Internet gesperrt – lokales Netz erlaubt", "Internet blocked – local network allowed")
+                            : allow == true ? Loc.T("Stiller Modus: alles erlauben", "Silent mode: allow all") : Loc.T("Stiller Modus: alles verbieten", "Silent mode: deny all");
                 }
                 // Nur erlaubte Verbindungen zählen bei der Gegenstelle (bei verbotenen sähe der Zähler sonst das eigene RST).
                 History.Add(conn, allow, reason, now, allow == true ? [key] : []);
@@ -790,7 +838,8 @@ public sealed class FirewallEngine
             var d = _rules.Evaluate(alert.Connection, now);
             if (d.Action is { } a) Finish(alert, a == RuleAction.Allow, d.Reason, inject);
             else if (mode != OperationMode.Alert || !_store.Settings.FilterEnabled)
-                Finish(alert, mode != OperationMode.SilentDeny || !_store.Settings.FilterEnabled, Loc.T("Stiller Modus", "Silent mode"), inject);
+                Finish(alert, mode != OperationMode.SilentDeny || !_store.Settings.FilterEnabled,
+                       mode == OperationMode.BlockInternet ? Loc.T("Internet gesperrt – lokales Netz erlaubt", "Internet blocked – local network allowed") : Loc.T("Stiller Modus", "Silent mode"), inject);
         }
     }
 
