@@ -4,12 +4,19 @@ namespace SnitchBox.Core;
 
 /// <summary>Ergebnis der Regelsuche; ohne Treffer entscheidet die Betriebsart. <paramref name="Name"/>: der Hostname, über den die Regel
 /// bzw. Blockliste gegriffen hat – gesetzt, wenn das nicht der angezeigte Name der Verbindung (ihr erster) ist, sondern ein anderer Name
-/// derselben Adresse (dann steht er in <see cref="Reason"/>, sonst sähe etwa „www.google.com – Verbieten zu Domain gstatic.com“ rätselhaft aus).</summary>
-public readonly record struct Decision(RuleAction? Action, Rule? Rule, Blocklist? Blocklist, string? Name = null, bool Internet = false)
+/// derselben Adresse (dann steht er in <see cref="Reason"/>, sonst sähe etwa „www.google.com – Verbieten zu Domain gstatic.com“ rätselhaft aus).
+/// <paramref name="Alias"/>: die Blockliste griff über das Ziel eines DNS-Alias (CNAME), etwa ein Tracker hinter einer Subdomain der Seite.
+/// <paramref name="Overridden"/>: eine Erlauben-Regel übergeht diese Blockliste. <paramref name="Protected"/>: die Blockliste sperrt Windows Update
+/// bzw. den Virenschutz (deren Name).</summary>
+public readonly record struct Decision(RuleAction? Action, Rule? Rule, Blocklist? Blocklist, string? Name = null, bool Internet = false,
+    string? Alias = null, Blocklist? Overridden = null, string? Protected = null)
 {
     public string Reason => Internet ? Loc.T("Internet gesperrt", "Internet blocked") : (Rule != null ? Rule.Describe()
         : Blocklist != null ? Loc.T("Blockliste ", "Blocklist ") + Blocklist.Name
-        : "") + (Name != null && (Rule != null || Blocklist != null) ? Loc.F(" – gleiche Adresse wie {0}", " – same address as {0}", Name) : "");
+        : "") + (Alias != null && Blocklist != null ? Loc.F(" – über Alias {0}", " – via alias {0}", Alias)
+        : Name != null && (Rule != null || Blocklist != null) ? Loc.F(" – gleiche Adresse wie {0}", " – same address as {0}", Name) : "")
+        + (Overridden != null && Rule != null ? Loc.F(" – übergeht Blockliste {0}", " – overrides blocklist {0}", Overridden.Name) : "")
+        + (Protected != null && Blocklist != null ? Loc.F(" – trifft {0}!", " – hits {0}!", Protected) : "");
 }
 
 /// <summary>Unveränderliche, vorbereitete Fassung aller Regeln; wird bei jeder Änderung neu gebaut.</summary>
@@ -85,7 +92,7 @@ public sealed class RuleSet
                 c.Names = r.Targets.Select(t => t.Trim().TrimEnd('.').ToLowerInvariant()).Where(t => t.Length > 0).ToArray();
             list.Add(c);
         }
-        return new RuleSet(list.ToArray(), store.Blocklists.Where(b => b.Enabled && b.Domains.Count > 0).ToArray(), dnsServers,
+        return new RuleSet(list.ToArray(), store.Blocklists.Where(b => b.Enabled && (b.Domains.Count > 0 || b.Hosts.Count > 0)).ToArray(), dnsServers,
                            store.Settings.Mode == OperationMode.BlockInternet, localPrefixes?.ToArray() ?? []);
     }
 
@@ -226,30 +233,41 @@ public sealed class RuleSet
             if (s > bestScore) { best = c; bestScore = s; bestNames = names; }
         }
 
-        if (conn.Direction == Direction.Outgoing && !exempt && best?.Rule.Action != RuleAction.Deny && hosts.Length > 0)
-        {
-            foreach (var b in _blocklists)
-                for (var i = 0; i < hosts.Length; i++)
-                    if (ListContains(b.Domains, hosts[i])) return new Decision(RuleAction.Deny, null, b, i > 0 ? hosts[i] : null);
-        }
+        var lists = conn.Direction == Direction.Outgoing && best?.Rule.Action != RuleAction.Deny && hosts.Length > 0 && _blocklists.Length > 0;
+        if (lists && !exempt && ListHit(hosts, conn.Aliases) is { } hit)
+            return new Decision(RuleAction.Deny, null, hit.List, hit.Index > 0 ? hosts[hit.Index] : null, Alias: hit.Alias, Protected: ProtectedComponent(conn));
         if (best == null) return default;
         // Über einen anderen als den angezeigten (ersten) Namen gegriffen: diesen Namen nennen.
         var via = bestNames > 0 && (bestNames & 1) == 0 ? hosts[System.Numerics.BitOperations.TrailingZeroCount(bestNames)] : null;
-        return new Decision(best.Rule.Action, best.Rule, null, via);
+        // Eine Erlauben-Regel geht einer Blockliste vor: das im Grund nennen – sonst bleibt rätselhaft, warum ein gelisteter Tracker durchkommt.
+        var overridden = lists && exempt && best.Rule.Action == RuleAction.Allow ? ListHit(hosts, conn.Aliases)?.List : null;
+        return new Decision(best.Rule.Action, best.Rule, null, via, Overridden: overridden);
     }
 
-    private static bool ListContains(HashSet<string> set, string host)
+    /// <summary>Die erste Blockliste, auf der einer der Namen steht (Index in <paramref name="hosts"/>) oder – bei Tarnung über einen DNS-Alias –
+    /// das Ziel eines Alias. Aliase zählen nur für Blocklisten, nicht für Regeln: Regeln nennen, was der Nutzer sieht.</summary>
+    private (Blocklist List, int Index, string? Alias)? ListHit(string[] hosts, IReadOnlyList<string> aliases)
     {
-        // host selbst und jede übergeordnete Domain (ohne die TLD allein).
-        var s = host;
-        while (true)
-        {
-            if (set.Contains(s)) return true;
-            var dot = s.IndexOf('.');
-            if (dot < 0) return false;
-            s = s[(dot + 1)..];
-            if (s.IndexOf('.') < 0) return false;
-        }
+        foreach (var b in _blocklists)
+            for (var i = 0; i < hosts.Length; i++)
+                if (b.Contains(hosts[i])) return (b, i, null);
+        foreach (var b in _blocklists)
+            foreach (var a in aliases)
+                if (b.Contains(a)) return (b, 0, a);
+        return null;
+    }
+
+    private static readonly HashSet<string> UpdateServices = new(StringComparer.OrdinalIgnoreCase) { "wuauserv", "BITS", "DoSvc", "UsoSvc", "WaaSMedicSvc" };
+
+    /// <summary>Windows Update (Programme und Dienste), Zertifikatsdienst oder Virenschutz: sperrt eine Blockliste sie, bleibt Windows
+    /// ohne Sicherheitsupdates bzw. neue Virensignaturen. Name für die Warnung, sonst null.</summary>
+    public static string? ProtectedComponent(Connection c)
+    {
+        if (WindowsComponents.Of(c.ProcessPath) is { } component) return WindowsComponents.Title(component);
+        if (c.Service.Length == 0) return null;
+        if (UpdateServices.Contains(c.Service)) return WindowsComponents.Title(WindowsComponents.Update);
+        if (c.Service.Equals("CryptSvc", StringComparison.OrdinalIgnoreCase)) return Loc.T("Zertifikatsprüfung von Windows", "Windows certificate checks");
+        return null;
     }
 }
 

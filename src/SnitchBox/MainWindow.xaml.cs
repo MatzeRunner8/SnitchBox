@@ -46,6 +46,8 @@ internal static class Ui
     public static readonly Brush Allow = B(0x2E, 0xA0, 0x43), Deny = B(0xE0, 0x38, 0x3E), Ask = B(0xE0, 0x8A, 0x2E), NoRule = B(0x80, 0x80, 0x80), None = Brushes.Transparent;
     /// <summary>Betriebsart „Internet sperren“ (violett – unterscheidet sich von Rot = „alles verbieten“).</summary>
     public static readonly Brush Block = B(0x8B, 0x5C, 0xF6);
+    /// <summary>Von einer Blockliste gesperrt (eigenes Abzeichen „Liste“ im Netzwerkmonitor).</summary>
+    public static readonly Brush Listed = B(0xC0, 0x26, 0x6D);
 
     private static readonly Brush Blue = B(0x2E, 0x8B, 0xE6), Gray = B(0x8A, 0x93, 0x9E);
 
@@ -241,10 +243,10 @@ internal sealed class ConnectionRow(ConnectionRecord record) : INotifyPropertyCh
     public ConnectionRecord Record { get; } = record;
     public string StateText => r.Allowed switch
     {
-        true => Loc.T("Erlaubt", "Allowed"), false => Loc.T("Verboten", "Denied"),
+        true => Loc.T("Erlaubt", "Allowed"), false => r.List != null ? Loc.T("Liste", "List") : Loc.T("Verboten", "Denied"),
         _ => r.Pending ? Loc.T("Fragt …", "Asking…") : Loc.T("Ohne Regel", "No rule"),
     };
-    public Brush StateBrush => r.Allowed switch { true => Ui.Allow, false => Ui.Deny, _ => r.Pending ? Ui.Ask : Ui.NoRule };
+    public Brush StateBrush => r.Allowed switch { true => Ui.Allow, false => r.List != null ? Ui.Listed : Ui.Deny, _ => r.Pending ? Ui.Ask : Ui.NoRule };
     public string Process => r.ProcessPath.Length == 0 ? Loc.T("Unbekannt", "Unknown")
         : r.Service.Length > 0 ? Rule.NameOf(r.ProcessPath) + " · " + r.Service
         : Rule.NameOf(r.ProcessPath);
@@ -274,8 +276,21 @@ internal sealed class BlocklistRow(Blocklist list)
     }
     public string Name => List.Name.Length > 0 ? List.Name : List.Url;
     public string Count => List.Count.ToString("N0");
-    public string Updated => List.Updated?.ToString("g") ?? (List.Url.Length == 0 ? Loc.T("Importiert", "Imported") : Loc.T("Noch nie", "Never"));
+    public string Updated => List.Updated?.ToString("g", DailyChart.CultureFor()) ?? (List.Url.Length == 0 ? Loc.T("Importiert", "Imported") : Loc.T("Noch nie", "Never"));
     public string Url => List.Url;
+    // Stand laut Kopf der Liste; über ein Jahr alt = vermutlich nicht mehr gepflegt.
+    public string Source => List.SourceDate is { } d ? (List.Outdated(DateTime.Now) ? "⚠ " : "") + d.ToString("d", DailyChart.CultureFor()) : "–";
+    public bool SourceOld => List.Outdated(DateTime.Now);
+    public string? SourceTip => List.Outdated(DateTime.Now)
+        ? Loc.T("Seit über einem Jahr nicht mehr aktualisiert – die Liste wird vermutlich nicht mehr gepflegt.", "Not updated for over a year – the list is probably no longer maintained.")
+        : List.SourceDate != null ? Loc.T("Stand der Liste laut ihrem Herausgeber", "Date of the list according to its publisher")
+        : Loc.T("Die Liste nennt keinen Stand.", "The list states no date.");
+    // Gesperrte Verbindungsversuche; hat die Liste Windows Update oder den Virenschutz getroffen, rot mit Warnzeichen.
+    public string Hits => (List.SystemHit != null ? "⚠ " : "") + (List.Hits == 0 ? "–" : List.Hits.ToString("N0") + (List.LastHit is { } t ? " · " + Ui.When(t) : ""));
+    public bool HitsWarn => List.SystemHit != null;
+    public string HitsTip => (List.SystemHit is { } s && List.SystemHitTime is { } at
+            ? Loc.F("Hat {0} gesperrt ({1}, {2}).\n", "Blocked {0} ({1}, {2}).\n", s, List.SystemHitHost ?? "", at.ToString("g", DailyChart.CultureFor())) : "")
+        + Loc.T("Gesperrte Verbindungsversuche; die einzelnen zeigt der Netzwerkmonitor (Suche: Liste).", "Blocked connection attempts; the Network Monitor shows each one (search: List).");
 }
 
 public partial class MainWindow : Window
@@ -326,7 +341,7 @@ public partial class MainWindow : Window
         // (die legte sich unter Windows 11 quer über die letzte Zeile).
         Ui.FitColumn(RulesList, 3, 220);
         Ui.FitColumn(ConnectionList, 2, 160);
-        Ui.FitColumn(BlocklistList, 4, 200);
+        Ui.FitColumn(BlocklistList, 6, 200);
         // Netzwerkmonitor: Karte oder Liste, Rate oder Tage (gemerkt); Doppelklick auf ein Land sucht danach in der Liste.
         var (showMap, showDays) = App.Engine.Read(s => (s.Settings.MonitorMap, s.Settings.MonitorDays));
         MapToggle.IsChecked = showMap;
@@ -412,7 +427,11 @@ public partial class MainWindow : Window
     {
         if (_loading || ModeBox.SelectedIndex < 0) return;
         var mode = (OperationMode)ModeBox.SelectedIndex;
-        App.Engine.Mutate(s => s.Settings.Mode = mode);
+        if (App.SetMode(mode)) return;
+        // Abgebrochen (VPN verbunden): Auswahl wieder auf die geltende Betriebsart.
+        _loading = true;
+        ModeBox.SelectedIndex = (int)App.Engine.Read(s => s.Settings.Mode);
+        _loading = false;
     }
 
     private void ProfileBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -431,6 +450,7 @@ public partial class MainWindow : Window
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.OriginalSource == Tabs && Tabs.SelectedIndex == 1) { _historyVersion = _trafficVersion = _volumeVersion = -1; Tick(); }
+        if (e.OriginalSource == Tabs && Tabs.SelectedItem == BlocklistTab) ReloadBlocklists(); // Treffer seit dem letzten Blick
     }
 
     // ---------------------------------------------------------------- Regeln
@@ -620,9 +640,12 @@ public partial class MainWindow : Window
         try
         {
             var doc = LsRules.Parse(File.ReadAllText(dialog.FileName));
-            if (doc.Rules.Count == 0 && doc.Denied.Count == 0) throw new InvalidDataException(Loc.T("Die Datei enthält keine Regeln.", "The file contains no rules."));
+            if (doc.Rules.Count == 0 && doc.Count == 0) throw new InvalidDataException(Loc.T("Die Datei enthält keine Regeln.", "The file contains no rules."));
             var name = doc.Name.Length > 0 ? doc.Name : Path.GetFileNameWithoutExtension(dialog.FileName);
-            var list = doc.Denied.Count == 0 ? null : new Blocklist { Name = name, Domains = doc.Denied, Count = doc.Denied.Count, Updated = DateTime.Now };
+            var list = doc.Count == 0 ? null : new Blocklist
+            {
+                Name = name, Domains = doc.Denied, Hosts = doc.DeniedHosts, Count = doc.Count, SourceDate = doc.SourceDate, Updated = DateTime.Now,
+            };
             // Die Listendatei entsteht vor dem Eintragen und außerhalb der Sperre der Engine.
             if (list != null) App.Engine.Store.SaveBlocklist(list);
             App.Engine.Mutate(s =>
@@ -630,7 +653,7 @@ public partial class MainWindow : Window
                 s.Rules.AddRange(doc.Rules);
                 if (list != null) s.Blocklists.Add(list);
             });
-            MessageBox.Show(this, Loc.F("Importiert: {0} Regeln, {1} Blocklisten-Einträge.", "Imported: {0} rules, {1} blocklist entries.", doc.Rules.Count, doc.Denied.Count),
+            MessageBox.Show(this, Loc.F("Importiert: {0} Regeln, {1} Blocklisten-Einträge.", "Imported: {0} rules, {1} blocklist entries.", doc.Rules.Count, doc.Count),
                 App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -682,7 +705,9 @@ public partial class MainWindow : Window
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                // Ohne VPN-Adapter: Deren Verkehr läuft verschlüsselt ein zweites Mal über den echten Adapter und zählte sonst doppelt.
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback
+                    || NetAdapters.IsVpn((int)ni.NetworkInterfaceType, ni.Description, ni.Name)) continue;
                 var st = ni.GetIPStatistics();
                 rx += st.BytesReceived;
                 tx += st.BytesSent;
@@ -911,11 +936,13 @@ public partial class MainWindow : Window
     {
         var state = r.Allowed switch
         {
-            true => Loc.T("Erlaubt", "Allowed"), false => Loc.T("Verboten", "Denied"),
+            true => Loc.T("Erlaubt", "Allowed"),
+            false => r.List != null ? Loc.T("Verboten", "Denied") + " " + Loc.T("Liste", "List") + " " + Loc.T("Blockliste ", "Blocklist ") + r.List : Loc.T("Verboten", "Denied"),
             _ => r.Pending ? Loc.T("Fragt …", "Asking…") : Loc.T("Ohne Regel", "No rule"),
         };
+        // Mit dem Grund: so findet die Suche auch „Alias“, „übergeht“ oder den Namen einer Regel.
         var text = string.Join(" ", name, r.ProcessPath, r.Service, r.Host, r.Remote.ToString(), r.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            r.Protocol == Proto.Tcp ? "TCP" : "UDP", CountryName(r.Remote), state,
+            r.Protocol == Proto.Tcp ? "TCP" : "UDP", CountryName(r.Remote), state, r.Reason,
             r.Direction == Direction.Outgoing ? Loc.T("→ ausgehend", "→ outgoing") : Loc.T("← eingehend", "← incoming"));
         if (_searchCountries.Length > 0)
         {
@@ -1183,9 +1210,41 @@ public partial class MainWindow : Window
     private void ReloadBlocklists()
     {
         var selected = (BlocklistList.SelectedItem as BlocklistRow)?.List;
-        var rows = App.Engine.Read(s => s.Blocklists.ToList()).Select(b => new BlocklistRow(b)).ToList();
+        var (lists, telemetry, errorReports) = App.Engine.Read(s => (s.Blocklists.ToList(), WindowsPresets.IsOn(s, WindowsPresets.Telemetry),
+            WindowsPresets.IsOn(s, WindowsPresets.ErrorReports)));
+        var rows = lists.Select(b => new BlocklistRow(b)).ToList();
         BlocklistList.ItemsSource = rows;
         if (selected != null) BlocklistList.SelectedItem = rows.FirstOrDefault(r => r.List == selected);
+        TelemetryBox.IsChecked = telemetry;
+        ErrorReportsBox.IsChecked = errorReports;
+        ErrorReportsBox.IsEnabled = telemetry || errorReports;
+        // Warnungen: Liste sperrt Windows Update bzw. Virenschutz, Liste wird nicht mehr gepflegt.
+        var now = DateTime.Now;
+        var warnings = new List<string>();
+        foreach (var b in lists.Where(b => b.Enabled && b.SystemHit != null && b.SystemHitTime > now.AddDays(-7)))
+            warnings.Add(Loc.F("⚠ „{0}“ hat {1} gesperrt ({2}, {3}). Erlaube den Host mit einer Regel (Netzwerkmonitor: Zeile wählen, „Erlauben“) oder schalte die Liste ab.",
+                "⚠ “{0}” blocked {1} ({2}, {3}). Allow the host with a rule (Network Monitor: pick the row, “Allow”) or turn the list off.",
+                b.Name, b.SystemHit, b.SystemHitHost ?? "", b.SystemHitTime!.Value.ToString("g", DailyChart.CultureFor())));
+        foreach (var b in lists.Where(b => b.Enabled && b.Outdated(now)))
+            warnings.Add(Loc.F("⚠ „{0}“ wurde seit {1} nicht mehr aktualisiert – besser eine gepflegte Liste abonnieren (Vorschläge oben).",
+                "⚠ “{0}” has not been updated since {1} – better subscribe to a maintained list (suggestions above).",
+                b.Name, b.SourceDate!.Value.ToString("d", DailyChart.CultureFor())));
+        BlocklistWarning.Text = string.Join("\n", warnings);
+        BlocklistWarning.Visibility = warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Telemetry_Click(object sender, RoutedEventArgs e)
+    {
+        var on = TelemetryBox.IsChecked == true;
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        App.Engine.Mutate(s => WindowsPresets.Set(s, WindowsPresets.Telemetry, on, windows)); // baut auch Regelliste und Schalter neu auf
+    }
+
+    private void ErrorReports_Click(object sender, RoutedEventArgs e)
+    {
+        var on = ErrorReportsBox.IsChecked == true;
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        App.Engine.Mutate(s => WindowsPresets.Set(s, WindowsPresets.ErrorReports, on, windows));
     }
 
     private async void BlocklistAdd_Click(object sender, RoutedEventArgs e)

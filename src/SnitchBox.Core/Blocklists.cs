@@ -19,7 +19,7 @@ public static class BlocklistUpdater
         var text = await resp.Content.ReadAsStringAsync(ct);
         if (text.Length > MaxBytes) throw new InvalidDataException(Loc.T("Die Liste ist zu groß.", "The list is too large."));
         var doc = LsRules.Parse(text);
-        if (doc.Denied.Count == 0 && doc.Rules.Count == 0)
+        if (doc.Count == 0 && doc.Rules.Count == 0)
             throw new InvalidDataException(Loc.T("Die Datei enthält keine Einträge.", "The file contains no entries."));
         return doc;
     }
@@ -51,14 +51,16 @@ public static class BlocklistUpdater
         {
             var doc = await DownloadAsync(list.Url);
             // Die Datei entsteht außerhalb der Sperre der Engine (große Listen bremsen sonst den Netzverkehr).
-            engine.Store.SaveBlocklist(list, doc.Denied);
+            engine.Store.SaveBlocklist(list, doc.Denied, doc.DeniedHosts);
             var subscribed = false;
             engine.Mutate(s =>
             {
                 if (!s.Blocklists.Contains(list)) return; // inzwischen entfernt
                 subscribed = true;
                 list.Domains = doc.Denied;
-                list.Count = doc.Denied.Count;
+                list.Hosts = doc.DeniedHosts;
+                list.Count = doc.Count;
+                list.SourceDate = doc.SourceDate;
                 list.Updated = DateTime.Now;
                 if (list.Name.Length == 0) list.Name = doc.Name.Length > 0 ? doc.Name : new Uri(list.Url).Host;
             });

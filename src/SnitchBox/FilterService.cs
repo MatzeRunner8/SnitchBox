@@ -257,7 +257,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                         ProcessPath = path, Pid = pid, Service = ServiceFor(pid, path), Protocol = Proto.Tcp, Remote = remote,
                         Direction = incoming ? Direction.Incoming : Direction.Outgoing,
                         Port = incoming ? localPort : remotePort,
-                        Hostnames = engine.Hosts.Lookup(remote),
+                        Hostnames = engine.Hosts.Lookup(remote), Aliases = engine.Hosts.LookupAliases(remote),
                     };
                     var d = after.Evaluate(conn, now);
                     if (d.Action != RuleAction.Deny || before.Evaluate(conn, now).Action == RuleAction.Deny) return null;
@@ -547,8 +547,9 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                     {
                         own.Add(IpKey.From(u.Address));
                         // Netz des Adapters (On-Link-Präfix) für „Internet sperren“: etwa das globale IPv6-/64 des Heimnetzes. Keine Tunnel
-                        // (Teredo, 6to4) und keine zu kurzen Präfixe – sonst zählte ein großer Teil des Internets als lokal.
-                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel || u.Address.IsIPv6LinkLocal) continue;
+                        // und VPN-Adapter (Teredo, 6to4, NordLynx, WireGuard, OpenVPN …: dahinter liegt das Internet) und keine zu kurzen
+                        // Präfixe – sonst zählte ein großer Teil des Internets als lokal.
+                        if (NetAdapters.IsVpn((int)ni.NetworkInterfaceType, ni.Description, ni.Name) || u.Address.IsIPv6LinkLocal) continue;
                         var v6 = u.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
                         if (u.PrefixLength < (v6 ? 48 : 16) || u.PrefixLength > (v6 ? 128 : 32)) continue;
                         if (AddressRange.TryParse($"{u.Address}/{u.PrefixLength}", out var range)) prefixes.Add(range);

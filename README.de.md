@@ -33,6 +33,9 @@ oder `SnitchBox.exe` (eine Datei, braucht die .NET Desktop Runtime 10). Beide br
 - Warnfenster je neuer Verbindung: Programm (mit von Windows geprüfter Signatur: gültig, ungültig oder nicht signiert), Hostname, Port; Gültigkeit (Einmal … Für immer) und Reichweite (jede Verbindung, Port, Domain, Host)
 - Betriebsarten: Warnmodus, Stiller Modus „alles erlauben“ / „alles verbieten“, „Internet sperren“ (jede Verbindung ins Internet verboten – auch gegen Erlauben-Regeln –, das lokale Netz bleibt nutzbar; bestehende Internetverbindungen werden getrennt); Netzwerkfilter ein/aus (mit Warnung vor dem Ausschalten und Beenden)
 - Windows-Dienste in svchost.exe einzeln sehen und regeln (z. B. Telemetrie „DiagTrack“ verbieten, Windows Update behalten)
+- „Windows-Telemetrie sperren“ mit einem Schalter (Blocklisten-Seite): verbietet den Dienst DiagTrack sowie CompatTelRunner, DeviceCensus
+  und wsqmcons, auf Wunsch auch die Fehlerberichte (Dienst WerSvc, WerFault, wermgr) – über Programme und Dienste statt Hostnamen, also
+  auch bei neuen Adressen. Die Regeln stehen in der Regelliste und lassen sich einzeln abschalten; Windows Update und Virenschutz bleiben erlaubt
 - Regelliste und Netzwerkmonitor nach Art gruppiert, mit Überschriften – KI, Browser, Office und Kreativ, Entwicklung, VPN und Sicherheit, Kommunikation, Musik und Medien, Spiele, Treiber und Hardware, Windows, andere Programme; ausgeblendet wird nichts, und die Gruppierung lässt sich in den Einstellungen abschalten
 - Windows-Programme mit verständlichem Namen und Symbol: „Windows-Diensthost“ statt svchost.exe, „Startmenü“, „Windows-Suche“, „Telemetrie: Kompatibilität“ (CompatTelRunner.exe), „Tipps und Vorschläge“ und viele mehr; Programme ohne eigenes Symbol bekommen eines nach ihrer Art (System, Oberfläche, Suche, Einstellungen, Sicherheit, Telemetrie, Tipps/Werbung, Installation, Kommandozeile)
 - Bekannte Apps auf einen Blick: Claude, Claude Code, ChatGPT, Google Chrome, Brave, Firefox, Microsoft Edge, Visual Studio Code, Visual Studio, NordVPN, Microsoft Office (mit OneDrive, dem neuen Outlook und Teams), Adobe Creative Cloud, Adobe Acrobat, Git, GitHub CLI, GitHub Desktop, NVIDIA (Treiber, DLSS-Updater, NVIDIA App), Steam samt Spielen, Discord, Spotify, Apple Music und iTunes erscheinen mit Namen und Symbol (Git und GitHub CLI auch als portable Kopie an beliebigem Ort, Steam-Spiele in jeder Bibliothek mit Spielnamen) – samt ihren Updatern („Google Updater“ statt „updater.exe“) und Hilfsprogrammen, gekennzeichnet durch ein kleines Abzeichen
@@ -45,7 +48,9 @@ oder `SnitchBox.exe` (eine Datei, braucht die .NET Desktop Runtime 10). Beide br
 - „Wohin sendet dieses Programm?“: ein Programm im Netzwerkmonitor wählen und alle seine Ziele auf einmal verfolgen – eine Liste mit
   Land, Hops, Zeit und Datenmenge und alle Wege zusammen auf der Weltkarte (das gewählte Ziel hervorgehoben)
 - Route verfolgen zu jeder Gegenstelle (wie tracert, aber in etwa 2 Sekunden): jeder Hop mit Adresse, Routername und drei Antwortzeiten; auf Wunsch auf einer Weltkarte mit den Ländern der Router – die Ländertabelle (DB-IP, rund 9 MB) wird erst geladen, wenn du die Karte einschaltest; die Länder ermittelt SnitchBox auf dem PC, dafür geht keine Adresse an einen Dienst
-- Blocklisten abonnieren (.lsrules, hosts-Dateien, Domainlisten), tägliche Aktualisierung; Import/Export von .lsrules
+- Blocklisten abonnieren (.lsrules, hosts-Dateien, Domainlisten), tägliche Aktualisierung; Import/Export von .lsrules. Je Liste der Stand
+  laut Herausgeber (über ein Jahr alt: Warnung) und die gesperrten Verbindungsversuche; im Netzwerkmonitor ein eigenes Abzeichen „Liste“.
+  Erkennt Tracker hinter DNS-Aliasen (CNAME) und warnt, wenn eine Liste Windows Update oder den Virenschutz sperrt
 - Symbol im Infobereich, Start beim Anmelden über die Aufgabenplanung (ohne UAC-Rückfrage)
 - Solange nicht gefiltert wird (Netzwerkfilter aus oder Treiber läuft nicht), zeigen Infobereich und Taskleiste ein rotes Schild mit weißem Kreuz
 - Oberfläche in 12 Sprachen
@@ -111,7 +116,11 @@ Zurück zu Build 12: Build 13 stellt die Werksregeln um, was Build 12 nicht lese
 - Lokaler DNS-Resolver (als DNS-Server ist 127.0.0.1, ::1 oder eine eigene Adresse eingetragen, z. B. dnscrypt-proxy, AdGuard):
   Seine Anfragen nach draußen fragt SnitchBox einmal nach (die Werksregel öffnet Port 53 dann nicht für jeden Server).
 - Blocklisten sperren auch Programme, denen „jede Verbindung“ erlaubt ist. Vorrang haben nur Erlauben-Regeln mit hoher Priorität
-  oder für genau diesen Host, diese Domain oder Adresse.
+  oder für genau diesen Host, diese Domain oder Adresse; der Grund im Netzwerkmonitor nennt dann die übergangene Liste
+  („… – übergeht Blockliste …“).
+- Einträge aus hosts-Dateien (und „denied-remote-hosts“ in .lsrules) sperren genau diesen Hostnamen, Domains (Domainlisten, `||domain^`,
+  „denied-remote-domains“) auch alle Subdomains – wie bei Little Snitch. Tarnt sich ein Tracker als Subdomain der Seite (DNS-Alias,
+  CNAME auf eine gelistete Domain), sperrt die Liste auch ihn („… – über Alias …“); für eigene Regeln zählen Aliase nicht.
 - Eine Adresse, mehrere Namen (CDNs wie Google liefern www.google.com und www.gstatic.com über dieselben Adressen aus): Für welchen
   Namen eine Verbindung gedacht ist, lässt sich beim Verbindungsaufbau nicht erkennen. Ein Verbot über Host oder Domain setzt dann aus,
   wenn eine Erlauben-Regel mindestens gleichen Rangs (Priorität, Programm, Dienst) einen anderen Namen dieser Adresse ausdrücklich
@@ -120,6 +129,16 @@ Zurück zu Build 12: Build 13 stellt die Werksregeln um, was Build 12 nicht lese
   den angezeigten Namen, nennt der Grund ihn („… – gleiche Adresse wie www.gstatic.com“).
 - Hostnamen stammen nur aus DNS-Antworten auf erlaubte, beobachtete Anfragen – und, ohne lokalen Resolver, nur von den DNS-Servern
   des Systems –, damit kein Programm einer Adresse einen falschen Namen geben kann. Bei verschlüsseltem DNS (DoH) erscheint die IP-Adresse.
+
+## VPN
+
+- Regeln und Blocklisten gelten mit und ohne VPN gleich: SnitchBox sieht die Verbindungen der Programme mit ihrem echten Ziel.
+  Den verschlüsselten Tunnel zum VPN-Server bauen NordLynx/WireGuard und OpenVPN-DCO im Windows-Kern auf („System“, von der
+  Werksregel erlaubt); VPN-Programme mit eigenem Tunnelprozess fragt das Warnfenster beim ersten Verbinden.
+- Die Datenrate in der Kopfzeile zählt VPN-Adapter nicht mit – ihr Verkehr läuft verschlüsselt noch einmal über den echten Adapter.
+- „Internet sperren“ sperrt auch den VPN-Tunnel, denn der VPN-Server liegt im Internet. Ist ein VPN verbunden, fragt SnitchBox vorher
+  nach. Manche VPN-Programme sperren dann zusätzlich das lokale Netz (etwa NordVPN mit Kill Switch oder „Unsichtbarkeit im LAN“).
+  Netze von VPN- und Tunneladaptern zählen nie als lokales Netz.
 
 ## Grenzen
 

@@ -326,8 +326,17 @@
             </TabItem>
 
             <!-- Blocklisten -->
-            <TabItem Visibility="Collapsed">
+            <TabItem x:Name="BlocklistTab" Visibility="Collapsed">
                 <DockPanel Margin="0,10,0,0">
+                    <!-- Regelpakete für Windows: sperren Programme und Dienste statt Hostnamen -->
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                        <CheckBox x:Name="TelemetryBox" Click="Telemetry_Click" FontWeight="SemiBold" Content="{l:L de='Windows-Telemetrie sperren', en='Block Windows telemetry'}"/>
+                        <CheckBox x:Name="ErrorReportsBox" Click="ErrorReports_Click" Margin="22,5,0,0" Content="{l:L de='Auch Fehlerberichte an Microsoft sperren', en='Also block error reports to Microsoft'}"/>
+                        <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="22,5,0,0"
+                                   Text="{l:L de='Verbietet die Dienste und Programme, die Diagnosedaten senden (DiagTrack, CompatTelRunner, DeviceCensus, wsqmcons; Fehlerberichte: WerSvc, WerFault, wermgr) – egal, welche Adressen sie nutzen. Die Regeln stehen in der Regelliste. Windows Update und Virenschutz bleiben erlaubt.', en='Denies the services and programs that send diagnostic data (DiagTrack, CompatTelRunner, DeviceCensus, wsqmcons; error reports: WerSvc, WerFault, wermgr) – whatever addresses they use. The rules appear in the rule list. Windows Update and virus protection stay allowed.'}"/>
+                        <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="22,4,0,0"
+                                   Text="{l:L de='Windows-Insider: Microsoft setzt dort optionale Diagnosedaten voraus. Sind sie gesperrt, kann es sein, dass keine neuen Insider-Builds mehr kommen.', en='Windows Insiders: Microsoft requires optional diagnostic data there. If it is blocked, new Insider builds may stop arriving.'}"/>
+                    </StackPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                             <Button Padding="12,5" Content="{l:L de='Abonnieren', en='Subscribe'}" Click="BlocklistAdd_Click" Margin="8,0,18,0"/>
@@ -337,7 +346,8 @@
                         <ComboBox x:Name="BlocklistUrlBox" IsEditable="True" ToolTip="{l:L de='Adresse einer Liste (.lsrules, hosts-Datei oder eine Domain je Zeile) eingeben oder einen Vorschlag wählen', en='Enter the address of a list (.lsrules, hosts file or one domain per line) or pick a suggestion'}"/>
                     </DockPanel>
                     <TextBlock x:Name="BlocklistInfo" DockPanel.Dock="Bottom" Margin="2,8,0,0" Style="{StaticResource Dim}" TextWrapping="Wrap"
-                               Text="{l:L de='Eine Blockliste verbietet allen Programmen Verbindungen zu den aufgeführten Domains samt Subdomains. Eigene Erlauben-Regeln für ein Programm gehen vor.', en='A blocklist denies all programs connections to the listed domains including subdomains. Your own allow rules for a program take precedence.'}"/>
+                               Text="{l:L de='Eine Blockliste verbietet allen Programmen Verbindungen zu den aufgeführten Domains samt Subdomains (Einträge aus hosts-Dateien nur genau so), auch hinter DNS-Aliasen. Eigene Erlauben-Regeln für ein Programm gehen vor; der Netzwerkmonitor nennt das im Grund.', en='A blocklist denies all programs connections to the listed domains including subdomains (entries from hosts files only exactly), also behind DNS aliases. Your own allow rules for a program take precedence; the Network Monitor names that in the reason.'}"/>
+                    <TextBlock x:Name="BlocklistWarning" DockPanel.Dock="Bottom" Margin="2,8,0,0" TextWrapping="Wrap" Foreground="#E0383E" Visibility="Collapsed"/>
                     <ListView x:Name="BlocklistList" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListView.View>
                             <GridView>
@@ -348,10 +358,24 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:L de='Name', en='Name'}" Width="300" DisplayMemberBinding="{Binding Name}"/>
-                                <GridViewColumn Header="{l:L de='Einträge', en='Entries'}" Width="100" DisplayMemberBinding="{Binding Count}"/>
-                                <GridViewColumn Header="{l:L de='Aktualisiert', en='Updated'}" Width="150" DisplayMemberBinding="{Binding Updated}"/>
-                                <GridViewColumn Header="{l:L de='Adresse', en='Address'}" Width="430" DisplayMemberBinding="{Binding Url}"/>
+                                <GridViewColumn Header="{l:L de='Name', en='Name'}" Width="260" DisplayMemberBinding="{Binding Name}"/>
+                                <GridViewColumn Header="{l:L de='Einträge', en='Entries'}" Width="90" DisplayMemberBinding="{Binding Count}"/>
+                                <GridViewColumn Header="{l:L de='Stand', en='List Date'}" Width="110">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Source}" Tag="{Binding SourceOld}" Style="{StaticResource WarnIfTag}" ToolTip="{Binding SourceTip}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="{l:L de='Treffer', en='Hits'}" Width="150">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Hits}" Tag="{Binding HitsWarn}" Style="{StaticResource WarnIfTag}" ToolTip="{Binding HitsTip}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="{l:L de='Aktualisiert', en='Updated'}" Width="140" DisplayMemberBinding="{Binding Updated}"/>
+                                <GridViewColumn Header="{l:L de='Adresse', en='Address'}" Width="400" DisplayMemberBinding="{Binding Url}"/>
                             </GridView>
                         </ListView.View>
                     </ListView>

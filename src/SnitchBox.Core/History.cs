@@ -141,6 +141,8 @@ public sealed class HistoryEntry
     public int Pid { get; set; }
     /// <summary>Namen aus DNS-Antworten (höchstens sechs) – Regeln für Hosts und Domains prüfen alle.</summary>
     public List<string>? Hostnames { get; set; }
+    /// <summary>Ziele von DNS-Aliasen (höchstens acht) – für Blocklisten.</summary>
+    public List<string>? Aliases { get; set; }
     /// <summary>Datenmenge je Tag; die Summe über die aufgehobenen Tage ist die Datenmenge der Zeile.</summary>
     public List<DayVolume>? Days { get; set; }
 }

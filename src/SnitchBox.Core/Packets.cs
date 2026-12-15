@@ -303,8 +303,9 @@ public static class DnsReader
         return false;
     }
 
-    /// <summary>Gibt den erfragten Namen und alle A/AAAA-Adressen der Antwort zurück (CNAME-Ketten zählen zum erfragten Namen).</summary>
-    public static bool TryParseResponse(ReadOnlySpan<byte> m, out string name, List<IpKey> addresses)
+    /// <summary>Gibt den erfragten Namen und alle A/AAAA-Adressen der Antwort zurück (CNAME-Ketten zählen zum erfragten Namen).
+    /// <paramref name="aliases"/> bekommt die Ziele der CNAME-Einträge (für Blocklisten: Tracker tarnen sich gern als Subdomain der Seite).</summary>
+    public static bool TryParseResponse(ReadOnlySpan<byte> m, out string name, List<IpKey> addresses, List<string>? aliases = null)
     {
         name = "";
         if (m.Length < 12 || (m[2] & 0x80) == 0 || (m[3] & 0x0F) != 0) return false;
@@ -324,6 +325,16 @@ public static class DnsReader
             if (pos + len > m.Length) break;
             if (type == 1 && len == 4) addresses.Add(IpKey.FromV4(m.Slice(pos, 4)));
             else if (type == 28 && len == 16) addresses.Add(IpKey.FromV6(m.Slice(pos, 16)));
+            else if (type == 5 && aliases != null && aliases.Count < 8)
+            {
+                var target = new StringBuilder();
+                var at = pos;
+                if (ReadName(m, ref at, target) && target.Length > 0)
+                {
+                    var alias = target.ToString().ToLowerInvariant();
+                    if (alias != name && !aliases.Contains(alias)) aliases.Add(alias);
+                }
+            }
             pos += len;
         }
         return name.Length > 0 && addresses.Count > 0;
@@ -335,10 +346,12 @@ public sealed class HostCache
 {
     private const int Max = 30000;
     private readonly Dictionary<IpKey, List<string>> _names = [];
+    // Ziele von DNS-Aliasen je Adresse – getrennt von den Namen: die zeigt der Netzwerkmonitor und prüfen die Regeln, Aliase nur die Blocklisten.
+    private readonly Dictionary<IpKey, List<string>> _aliases = [];
     private readonly Queue<IpKey> _order = new();
     private readonly object _gate = new();
 
-    public void Add(string name, IEnumerable<IpKey> addresses)
+    public void Add(string name, IEnumerable<IpKey> addresses, IReadOnlyList<string>? aliases = null)
     {
         lock (_gate)
         {
@@ -348,17 +361,35 @@ public sealed class HostCache
                 {
                     _names[a] = list = [];
                     _order.Enqueue(a);
-                    if (_order.Count > Max) _names.Remove(_order.Dequeue());
+                    if (_order.Count > Max)
+                    {
+                        var old = _order.Dequeue();
+                        _names.Remove(old);
+                        _aliases.Remove(old);
+                    }
                 }
-                list.Remove(name);
-                list.Insert(0, name);
-                if (list.Count > 6) list.RemoveAt(list.Count - 1);
+                Front(list, name, 6);
+                if (aliases is not { Count: > 0 }) continue;
+                if (!_aliases.TryGetValue(a, out var al)) _aliases[a] = al = [];
+                foreach (var alias in aliases) Front(al, alias, 8);
             }
         }
+    }
+
+    private static void Front(List<string> list, string name, int max)
+    {
+        list.Remove(name);
+        list.Insert(0, name);
+        if (list.Count > max) list.RemoveAt(list.Count - 1);
     }
 
     public IReadOnlyList<string> Lookup(IpKey address)
     {
         lock (_gate) return _names.TryGetValue(address, out var l) ? l.ToArray() : [];
+    }
+
+    public IReadOnlyList<string> LookupAliases(IpKey address)
+    {
+        lock (_gate) return _aliases.TryGetValue(address, out var l) ? l.ToArray() : [];
     }
 }

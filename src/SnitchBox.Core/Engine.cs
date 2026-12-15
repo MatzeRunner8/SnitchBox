@@ -63,6 +63,8 @@ public sealed class ConnectionRecord
     /// <summary>Ein Warnfenster zu dieser Verbindung ist offen.</summary>
     public bool Pending { get; set; }
     public string Reason { get; set; } = "";
+    /// <summary>Die Blockliste, die diese Verbindung sperrt (null = keine).</summary>
+    public string? List { get; set; }
     public Connection Template { get; set; } = null!;
     /// <summary>Empfangene/gesendete Bytes aller Verbindungen dieser Zeile seit dem Start (nur Verbindungen, die SnitchBox selbst
     /// entschieden hat; ältere zählen nur beim Programm) und die Rate der letzten Sekunde.</summary>
@@ -111,11 +113,11 @@ public sealed class ConnectionLog
 
     /// <summary>Wie <see cref="Add(Connection, bool?, string, DateTime)"/>; die Verbindungen <paramref name="flows"/> werden dieser Zeile
     /// zugeordnet (Datenmengen je Gegenstelle).</summary>
-    internal void Add(Connection c, bool? allowed, string reason, DateTime now, IEnumerable<FlowKey> flows)
+    internal void Add(Connection c, bool? allowed, string reason, DateTime now, IEnumerable<FlowKey> flows, string? list = null)
     {
         lock (_gate)
         {
-            var r = Add(c, allowed, reason, now);
+            var r = Add(c, allowed, reason, now, list);
             foreach (var f in flows)
             {
                 var id = FlowId.Of(f);
@@ -178,7 +180,7 @@ public sealed class ConnectionLog
         get { lock (_gate) return _flows.Count; }
     }
 
-    internal ConnectionRecord Add(Connection c, bool? allowed, string reason, DateTime now)
+    internal ConnectionRecord Add(Connection c, bool? allowed, string reason, DateTime now, string? list = null)
     {
         lock (_gate)
         {
@@ -210,6 +212,7 @@ public sealed class ConnectionLog
             r.Allowed = allowed;
             r.Pending = allowed == null;
             r.Reason = reason;
+            r.List = list;
             r.Template = c;
             Version++;
             return r;
@@ -219,7 +222,7 @@ public sealed class ConnectionLog
     /// <summary>Nach einer Regeländerung: jede Zeile zeigt, wie die jetzt geltenden Regeln entscheiden – sonst stünde
     /// dort bis zum nächsten Versuch des Programms weiter der alte Zustand. <paramref name="decide"/> liefert null, wenn
     /// keine Regel passt (dann fragt der nächste Versuch nach). Zeilen mit offenem Warnfenster bleiben, wie sie sind.</summary>
-    internal void Reevaluate(Func<Connection, (bool Allowed, string Reason)?> decide, string noRule)
+    internal void Reevaluate(Func<Connection, (bool Allowed, string Reason, string? List)?> decide, string noRule)
     {
         lock (_gate)
         {
@@ -230,9 +233,11 @@ public sealed class ConnectionLog
                 var d = decide(r.Template);
                 bool? allowed = d?.Allowed;
                 var reason = d?.Reason ?? noRule;
-                if (allowed == r.Allowed && reason == r.Reason) continue;
+                var list = d?.List;
+                if (allowed == r.Allowed && reason == r.Reason && list == r.List) continue;
                 r.Allowed = allowed;
                 r.Reason = reason;
+                r.List = list;
                 changed = true;
             }
             if (changed) Version++;
@@ -254,6 +259,7 @@ public sealed class ConnectionLog
                 Direction = r.Direction, LastSeen = r.LastSeen, Count = r.Count, Allowed = r.Pending ? null : r.Allowed, Reason = r.Pending ? "" : r.Reason,
                 Down = r.Down, Up = r.Up, LastActive = r.LastActive, Pid = r.Template?.Pid ?? 0,
                 Hostnames = r.Template?.Hostnames is { Count: > 0 } names ? names.Take(6).Where(n => n.Length <= 255).ToList() : null,
+                Aliases = r.Template?.Aliases is { Count: > 0 } aliases ? aliases.Take(8).Where(n => n.Length <= 255).ToList() : null,
                 Days = r.DayVolumes.Select(d => new DayVolume
                 {
                     Day = d.Key.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), Down = d.Value.Down, Up = d.Value.Up,
@@ -294,6 +300,7 @@ public sealed class ConnectionLog
                     {
                         ProcessPath = e.ProcessPath, Service = e.Service, Direction = e.Direction, Protocol = e.Protocol, Remote = remote, Port = e.Port,
                         Hostnames = names, Pid = e.LastSeen.ToUniversalTime() >= boot ? Math.Max(0, e.Pid) : 0,
+                        Aliases = e.Aliases?.Where(n => n is { Length: > 0 and <= 255 }).Take(8).ToList() ?? [],
                     },
                 };
                 // Datenmengen je Tag (nur aufgehobene Tage); eine Datei ohne Tage zählt ihre Summe am Tag der letzten Entscheidung.
@@ -451,6 +458,10 @@ public sealed class FirewallEngine
 
     public event Action? AlertsChanged;
     public event Action? RulesChanged;
+    /// <summary>Eine Blockliste sperrt Windows Update, den Zertifikatsdienst oder den Virenschutz: Liste, Bestandteil, Hostname.
+    /// Höchstens einmal am Tag je Liste (außerhalb der Sperre der Engine ausgelöst).</summary>
+    public event Action<string, string, string>? ListBlocksProtected;
+    private readonly Dictionary<string, DateTime> _protectedWarned = [];
 
     public FirewallEngine(Store store, IProcessLookup procs, string bootId, Func<DateTime>? now = null)
     {
@@ -523,16 +534,16 @@ public sealed class FirewallEngine
         var s = _store.Settings;
         if (!s.FilterEnabled) return;
         var now = _now();
-        (bool, string)? Decide(Connection c)
+        (bool, string, string?)? Decide(Connection c)
         {
-            if (IsSelf(c.ProcessPath) && !_rules.BlocksInternet(c.Remote)) return (true, "");
+            if (IsSelf(c.ProcessPath) && !_rules.BlocksInternet(c.Remote)) return (true, "", null);
             var d = _rules.Evaluate(c, now);
-            if (d.Action is { } a) return (a == RuleAction.Allow, d.Reason);
+            if (d.Action is { } a) return (a == RuleAction.Allow, d.Reason, d.Blocklist?.Name);
             return s.Mode switch
             {
-                OperationMode.SilentAllow => (true, Loc.T("Stiller Modus: alles erlauben", "Silent mode: allow all")),
-                OperationMode.SilentDeny => (false, Loc.T("Stiller Modus: alles verbieten", "Silent mode: deny all")),
-                OperationMode.BlockInternet => (true, Loc.T("Internet gesperrt – lokales Netz erlaubt", "Internet blocked – local network allowed")),
+                OperationMode.SilentAllow => (true, Loc.T("Stiller Modus: alles erlauben", "Silent mode: allow all"), null),
+                OperationMode.SilentDeny => (false, Loc.T("Stiller Modus: alles verbieten", "Silent mode: deny all"), null),
+                OperationMode.BlockInternet => (true, Loc.T("Internet gesperrt – lokales Netz erlaubt", "Internet blocked – local network allowed"), null),
                 _ => null,
             };
         }
@@ -648,7 +659,8 @@ public sealed class FirewallEngine
             if (p.SrcPort == 53 && IsAnswerToOwnQuery(p.Src, p.DstPort, packet[p.PayloadOffset..]))
             {
                 var addresses = new List<IpKey>();
-                if (DnsReader.TryParseResponse(packet[p.PayloadOffset..], out var name, addresses)) Hosts.Add(name, addresses);
+                var aliases = new List<string>();
+                if (DnsReader.TryParseResponse(packet[p.PayloadOffset..], out var name, addresses, aliases)) Hosts.Add(name, addresses, aliases);
             }
             return Verdict.Pass;
         }
@@ -661,6 +673,7 @@ public sealed class FirewallEngine
             ? new FlowKey(p.Src, p.DstPort, p.SrcPort, p.Protocol, true)
             : new FlowKey(p.Dst, p.SrcPort, p.DstPort, p.Protocol, false);
         var raise = false;
+        (string, string, string)? protectedHit = null;
         Verdict verdict;
         lock (_gate)
         {
@@ -692,16 +705,22 @@ public sealed class FirewallEngine
                     Direction = incoming ? Direction.Incoming : Direction.Outgoing,
                     Protocol = tcp ? Proto.Tcp : Proto.Udp,
                     Remote = key.Remote, Port = incoming ? key.LocalPort : key.RemotePort,
-                    Hostnames = Hosts.Lookup(key.Remote),
+                    Hostnames = Hosts.Lookup(key.Remote), Aliases = Hosts.LookupAliases(key.Remote),
                 };
                 bool? allow;
                 var reason = "";
+                string? list = null;
                 // SnitchBox selbst darf immer – außer ins Internet, solange „Internet sperren“ an ist.
                 if (IsSelf(proc.Path) && !_rules.BlocksInternet(conn.Remote)) allow = true;
                 else
                 {
                     var d = _rules.Evaluate(conn, now);
                     reason = d.Reason;
+                    if (d.Blocklist is { } hit)
+                    {
+                        list = hit.Name;
+                        protectedHit = NoteListHit(hit, d, conn, now);
+                    }
                     allow = d.Action switch
                     {
                         RuleAction.Allow => true,
@@ -718,7 +737,7 @@ public sealed class FirewallEngine
                             : allow == true ? Loc.T("Stiller Modus: alles erlauben", "Silent mode: allow all") : Loc.T("Stiller Modus: alles verbieten", "Silent mode: deny all");
                 }
                 // Nur erlaubte Verbindungen zählen bei der Gegenstelle (bei verbotenen sähe der Zähler sonst das eigene RST).
-                History.Add(conn, allow, reason, now, allow == true ? [key] : []);
+                History.Add(conn, allow, reason, now, allow == true ? [key] : [], list);
                 if (allow is { } a)
                 {
                     _flows[key] = new Flow { Allow = a, Generation = _generation, Expires = now + (tcp ? TcpTtl : UdpTtl) };
@@ -746,7 +765,24 @@ public sealed class FirewallEngine
         }
         if (verdict == Verdict.Reject) reply = Packet.BuildReset(packet);
         if (raise) AlertsChanged?.Invoke();
+        if (protectedHit is var (listName, what, host)) ListBlocksProtected?.Invoke(listName, what, host);
         return verdict;
+    }
+
+    /// <summary>Zählt einen Treffer der Blockliste (unter der Sperre). Sperrt sie Windows Update oder den Virenschutz, wird das an der Liste
+    /// vermerkt; die Rückgabe (für eine Warnung) kommt höchstens einmal am Tag je Liste.</summary>
+    private (string, string, string)? NoteListHit(Blocklist list, Decision d, Connection conn, DateTime now)
+    {
+        list.Hits++;
+        list.LastHit = now;
+        if (d.Protected is not { } what) return null;
+        var host = d.Alias ?? d.Name ?? conn.Host;
+        list.SystemHit = what;
+        list.SystemHitHost = host;
+        list.SystemHitTime = now;
+        if (_protectedWarned.TryGetValue(list.Id, out var last) && now - last < TimeSpan.FromDays(1)) return null;
+        _protectedWarned[list.Id] = now;
+        return (list.Name, what, host);
     }
 
     private static bool SameQuestion(Connection a, Connection b) =>

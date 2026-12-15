@@ -13,8 +13,14 @@ public static class LsRules
         public string Name = "";
         public string Description = "";
         public List<Rule> Rules = [];
-        /// <summary>Gesperrte Domains und Hosts einer Blockliste, kleingeschrieben.</summary>
+        /// <summary>Gesperrte Domains einer Blockliste (jeweils samt Subdomains), kleingeschrieben.</summary>
         public HashSet<string> Denied = [];
+        /// <summary>Gesperrte Hostnamen, nur genau so (hosts-Dateien, „denied-remote-hosts“), kleingeschrieben.</summary>
+        public HashSet<string> DeniedHosts = [];
+        /// <summary>Stand der Liste laut ihrem Kopf („Last modified“, „Updated“, „Date“, „Version“) – nicht der Zeitpunkt des Herunterladens.</summary>
+        public DateTime? SourceDate;
+        /// <summary>Alle Einträge (Domains und genaue Hosts).</summary>
+        public int Count => Denied.Count + DeniedHosts.Count;
     }
 
     private static IEnumerable<string> Strings(JsonNode? n)
@@ -39,8 +45,9 @@ public static class LsRules
                        ?? throw new FormatException("JSON");
             doc.Name = Text(root["name"]);
             doc.Description = Text(root["description"]);
-            foreach (var k in new[] { "denied-remote-domains", "denied-remote-hosts" })
-                foreach (var d in Strings(root[k])) AddDomain(doc.Denied, d);
+            // Wie im Original: Domains gelten samt Subdomains, Hosts nur genau so.
+            foreach (var d in Strings(root["denied-remote-domains"])) AddDomain(doc.Denied, d);
+            foreach (var d in Strings(root["denied-remote-hosts"])) AddDomain(doc.DeniedHosts, d);
             if (root["rules"] is JsonArray rules)
                 foreach (var n in rules)
                     if (n is JsonObject o && ParseRule(o) is { } r) doc.Rules.Add(r);
@@ -49,6 +56,9 @@ public static class LsRules
         foreach (var raw in content.Split('\n'))
         {
             var line = raw.Trim();
+            // Kopfzeilen („# Last modified: …“, „! Updated: …“): daraus der Stand der Liste.
+            if (doc.SourceDate == null && line.Length > 1 && line[0] is ('#' or '!') && HeaderDate(line.TrimStart('#', '!', ' ', '\t')) is { } date)
+                doc.SourceDate = date;
             var hash = line.IndexOf('#');
             if (hash >= 0) line = line[..hash].Trim();
             if (line.Length == 0 || line[0] == '!' || line[0] == '[') continue;
@@ -59,10 +69,43 @@ public static class LsRules
                 continue;
             }
             var parts = line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-            // hosts-Format: „0.0.0.0 domain“; sonst steht die Domain allein.
-            AddDomain(doc.Denied, parts.Length >= 2 && IpKey.TryParse(parts[0], out _) ? parts[1] : parts[0]);
+            // hosts-Format „0.0.0.0 name …“: genau diese Hostnamen (wie in einer hosts-Datei); steht eine Domain allein,
+            // gilt sie samt Subdomains (Hagezi „wildcard“, Adblock-Listen ohne ||).
+            if (parts.Length >= 2 && IpKey.TryParse(parts[0], out _))
+                foreach (var name in parts.Skip(1)) AddDomain(doc.DeniedHosts, name);
+            else AddDomain(doc.Denied, parts[0]);
         }
         return doc;
+    }
+
+    private static readonly string[] DateKeys = ["last modified", "last-modified", "last updated", "updated", "date", "version", "timeupdated"];
+
+    /// <summary>Datum aus einer Kopfzeile wie „Last modified: 11 Dec 2026 22:17 UTC“, „Updated: 2022-05-16T13:25:00Z“,
+    /// „Date: 13 December 2026 20:45:15 (UTC)“, „last updated: Sun, 13 Dec 2026 21:29:06 GMT“ oder „Version: 2026.1211.2217.48“.</summary>
+    public static DateTime? HeaderDate(string header)
+    {
+        var colon = header.IndexOf(':');
+        if (colon <= 0) return null;
+        var key = header[..colon].Trim().ToLowerInvariant();
+        if (Array.IndexOf(DateKeys, key) < 0) return null;
+        var value = header[(colon + 1)..].Trim();
+        DateTime? result = null;
+        var iso = System.Text.RegularExpressions.Regex.Match(value, @"^(\d{4})-(\d{2})-(\d{2})");
+        var version = System.Text.RegularExpressions.Regex.Match(value, @"^(\d{4})\.(\d{2})(\d{2})(\.|$)");
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        if (iso.Success || version.Success)
+        {
+            var m = iso.Success ? iso : version;
+            if (DateTime.TryParseExact($"{m.Groups[1].Value}-{m.Groups[2].Value}-{m.Groups[3].Value}", "yyyy-MM-dd", ci,
+                    System.Globalization.DateTimeStyles.None, out var d)) result = d;
+        }
+        else if (key != "version")
+        {
+            var text = value.Replace("(UTC)", "").Replace("UTC", "").Replace("GMT", "").Trim().TrimEnd(',');
+            if (DateTime.TryParse(text, ci, System.Globalization.DateTimeStyles.AllowWhiteSpaces, out var d)) result = d.Date;
+        }
+        // Unsinnige Angaben (Versionsnummern wie „1.0“, Daten in der Zukunft) verwerfen.
+        return result is { } r && r.Year >= 2000 && r <= DateTime.Today.AddDays(2) ? r : null;
     }
 
     private static void AddDomain(HashSet<string> set, string d)
@@ -155,7 +198,8 @@ public static class LsRules
     [
         ("Peter Lowe (Ads, Tracking)", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext"),
         ("StevenBlack (Ads, Malware)", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"),
-        ("Hagezi Light (Ads, Tracking, Telemetry)", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt"),
-        ("WindowsSpyBlocker (Windows Telemetry)", "https://raw.githubusercontent.com/crazy-max/WindowsSpyBlocker/master/data/hosts/spy.txt"),
+        ("Hagezi Light (Ads, Tracking)", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt"),
+        // Ersetzt WindowsSpyBlocker (seit 2022 nicht mehr gepflegt): Telemetrie von Windows und Office, täglich aktualisiert.
+        ("Hagezi Microsoft Tracker (Windows, Office)", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.winoffice-onlydomains.txt"),
     ];
 }

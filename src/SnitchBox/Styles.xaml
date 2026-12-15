@@ -141,6 +141,14 @@
     <Style x:Key="Dim" TargetType="TextBlock">
         <Setter Property="Opacity" Value="0.65"/>
     </Style>
+    <!-- Rot, wenn Tag wahr ist (veraltete Blockliste, Liste sperrt Windows Update) – sonst die Textfarbe des Designs. -->
+    <Style x:Key="WarnIfTag" TargetType="TextBlock">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                <Setter Property="Foreground" Value="#E0383E"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
     <Style x:Key="Section" TargetType="TextBlock">
         <Setter Property="FontSize" Value="15"/>
         <Setter Property="FontWeight" Value="SemiBold"/>

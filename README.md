@@ -33,6 +33,9 @@ or `SnitchBox.exe` (single file, requires the .NET Desktop Runtime 10). Both nee
 - Alert window for every new connection: program (with its digital signature checked by Windows: valid, invalid or unsigned), host name, port; lifetime (Once … Forever) and scope (any connection, port, domain, host)
 - Modes: Alert Mode, Silent Mode “allow all” / “deny all”, “Block Internet” (every connection to the internet is denied – even by allow rules –, the local network keeps working; existing internet connections are cut); network filter on/off (with a warning before turning it off or quitting)
 - Windows services in svchost.exe shown and ruled individually (e.g. deny telemetry “DiagTrack”, keep Windows Update)
+- “Block Windows telemetry” with one switch (blocklists page): denies the DiagTrack service as well as CompatTelRunner, DeviceCensus and
+  wsqmcons, optionally also error reports (WerSvc service, WerFault, wermgr) – by program and service instead of host name, so new
+  addresses are covered too. The rules appear in the rule list and can be switched off one by one; Windows Update and virus protection stay allowed
 - Rule list and Network Monitor grouped by type with headings – AI, browsers, office and creative, development, VPN and security, communication, music and media, games, drivers and hardware, Windows, other programs; nothing is hidden, and grouping can be switched off in the settings
 - Windows programs with understandable names and icons: “Windows service host” instead of svchost.exe, “Start menu”, “Windows Search”, “Telemetry: compatibility” (CompatTelRunner.exe), “Tips and suggestions” and many more; programs without an icon of their own get one by type (system, shell, search, settings, security, telemetry, tips/ads, installation, command line)
 - Known apps at a glance: Claude, Claude Code, ChatGPT, Google Chrome, Brave, Firefox, Microsoft Edge, Visual Studio Code, Visual Studio, NordVPN, Microsoft Office (with OneDrive, the new Outlook and Teams), Adobe Creative Cloud, Adobe Acrobat, Git, GitHub CLI, GitHub Desktop, NVIDIA (driver, DLSS updater, NVIDIA App), Steam with its games, Discord, Spotify, Apple Music and iTunes are shown with their name and icon (Git and GitHub CLI also as portable copies anywhere, Steam games in every library by game name) – including their updaters (“Google Updater” instead of “updater.exe”) and helper programs, marked with a small badge
@@ -45,7 +48,9 @@ or `SnitchBox.exe` (single file, requires the .NET Desktop Runtime 10). Both nee
 - “Where does this program send to?”: select a program in the Network Monitor and trace all its destinations at once – a list with
   country, hops, time and data volume, and all routes together on the world map (the selected destination highlighted)
 - Trace route to any remote (like tracert, but in about 2 seconds): every hop with address, router name and three response times; optionally on a world map with the countries of the routers – the country table (DB-IP, about 9 MB) is downloaded only when you turn the map on; countries are looked up on your PC, no address is sent to any service for that
-- Subscribe to blocklists (.lsrules, hosts files, domain lists) with daily updates; import/export of .lsrules
+- Subscribe to blocklists (.lsrules, hosts files, domain lists) with daily updates; import/export of .lsrules. Per list the date given by
+  its publisher (older than a year: warning) and the blocked connection attempts; in the Network Monitor a badge of its own, “List”.
+  Detects trackers behind DNS aliases (CNAME) and warns when a list blocks Windows Update or virus protection
 - Tray icon; starts at sign-in via Task Scheduler (no UAC prompt)
 - While nothing is being filtered (network filter off or driver not running), the tray and the taskbar show a red shield with a white cross
 - User interface in 12 languages
@@ -111,7 +116,11 @@ Going back to Build 12: Build 13 converts the factory rules into a form Build 12
 - Local DNS resolver (127.0.0.1, ::1 or one of your own addresses is set as DNS server, e.g. dnscrypt-proxy, AdGuard):
   SnitchBox asks once about its outgoing queries (the factory rule then does not open port 53 to every server).
 - Blocklists also block programs that are allowed “any connection”. Only allow rules with high priority
-  or for exactly this host, domain or address take precedence.
+  or for exactly this host, domain or address take precedence; the reason in the Network Monitor then names the overridden list
+  (“… – overrides blocklist …”).
+- Entries from hosts files (and “denied-remote-hosts” in .lsrules) block exactly that host name, domains (domain lists, `||domain^`,
+  “denied-remote-domains”) also all subdomains – as in Little Snitch. If a tracker disguises itself as a subdomain of the site (DNS alias,
+  CNAME to a listed domain), the list blocks it as well (“… – via alias …”); your own rules ignore aliases.
 - One address, several names (CDNs such as Google serve www.google.com and www.gstatic.com from the same addresses): which name
   a connection is meant for cannot be seen when it is set up. A rule that denies by host or domain then stays inactive if an allow
   rule of at least the same rank (priority, program, service) explicitly names another name of that address – otherwise “deny
@@ -120,6 +129,16 @@ Going back to Build 12: Build 13 converts the factory rules into a form Build 12
   names it (“… – same address as www.gstatic.com”).
 - Host names come only from DNS answers to allowed, observed queries – and, without a local resolver, only from the system’s
   DNS servers – so that no program can give an address a false name. With encrypted DNS (DoH) the IP address is shown.
+
+## VPN
+
+- Rules and blocklists apply the same with and without a VPN: SnitchBox sees the programs’ connections with their real destination.
+  NordLynx/WireGuard and OpenVPN DCO build the encrypted tunnel to the VPN server in the Windows kernel (“System”, allowed by the
+  factory rule); VPN apps with a tunnel process of their own are asked about in the alert on the first connection.
+- The data rate in the header does not count VPN adapters – their traffic runs through the real adapter a second time, encrypted.
+- “Block Internet” also blocks the VPN tunnel, because the VPN server is on the Internet. If a VPN is connected, SnitchBox asks first.
+  Some VPN apps then block the local network as well (for example NordVPN with Kill Switch or “Invisibility on LAN”). Networks of VPN
+  and tunnel adapters never count as the local network.
 
 ## Limitations
 

@@ -757,7 +757,36 @@ Wünsche des Nutzers: SnitchBox machte bei geringer Auflösung Probleme und star
 - 20 neue Kern-Tests (494 insgesamt), 3 neue Texte in allen 12 Sprachen. Im Testgerüst bei 900 × 540 (deutsch, russisch) und mit
   begrenzter Höhe der Rückfrage geprüft.
 
+## Build 51 – Telemetrie, Blocklisten, VPN
+Wunsch des Nutzers: Telemetrie- und Tracking-Erkennung verbessern; Verhalten mit VPN und bei „Internet sperren“ (Analyse mit Prüfern,
+umgesetzt „Paket 1 + VPN-Fix“).
+- **„Windows-Telemetrie sperren“** (Blocklisten-Seite, WindowsPresets): verbietet ausgehend den Dienst DiagTrack (schlägt die Werksregel
+  „svchost.exe“, weil eine Dienst-Regel genauer ist) und CompatTelRunner, DeviceCensus, wsqmcons in System32; Unterpunkt „Fehlerberichte“:
+  Dienst WerSvc, WerFault und wermgr (System32 und SysWOW64). Die Regeln tragen Rule.Preset, stehen in der Regelliste, lassen sich einzeln
+  abschalten oder löschen; „Regeln aufräumen“ lässt sie vollständig. Bewusst nicht dabei: AggregatorHost, dmwappushservice, Windows Update,
+  Zertifikate, Defender. Hinweis für Windows-Insider (Microsoft setzt dort optionale Diagnosedaten voraus).
+- **Vorschläge:** WindowsSpyBlocker (seit 2022-05-16 nicht mehr gepflegt) ersetzt durch „Hagezi Microsoft Tracker“ (native.winoffice,
+  täglich gepflegt); „Hagezi Light“ ohne „Telemetry“ im Namen (enthält kaum Windows-Telemetrie). Bereits abonnierte Listen bleiben.
+- **Stand der Liste** aus ihrem Kopf („Last modified“, „Updated“, „Date“, „last updated“, „Version: JJJJ.MMTT…“; Blocklist.SourceDate);
+  über ein Jahr alt: rot mit Warnzeichen und ein Hinweis unter der Liste.
+- **hosts-Einträge genau:** Zeilen „0.0.0.0 name …“ und „denied-remote-hosts“ sperren nur genau diesen Namen (Blocklist.Hosts),
+  Domainlisten, `||domain^` und „denied-remote-domains“ samt Subdomains – wie bei Little Snitch. Listendatei: erst Domains, nach der Zeile
+  „#exact-hosts“ die genauen Hosts (ältere Builds lesen die Datei weiter, dann wie bisher alles als Domain).
+- **DNS-Aliase (CNAME):** DnsReader liest die Ziele der CNAME-Einträge, HostCache merkt sie getrennt von den Namen (Connection.Aliases,
+  auch im Verlauf). Nur Blocklisten prüfen sie – so fällt ein Tracker hinter einer Subdomain der Seite auf („… – über Alias …“); Regeln
+  nennen, was der Nutzer sieht.
+- **Listentreffer sichtbar:** Abzeichen „Liste“ (magenta) im Netzwerkmonitor, die Suche findet „Liste“, den Namen der Liste und den Grund;
+  Spalte „Treffer“ je Liste (gesperrte Verbindungsversuche, letzter Treffer).
+- **Warnungen:** Übergeht eine Erlauben-Regel eine Blockliste, nennt der Grund sie („… – übergeht Blockliste …“). Sperrt eine Liste
+  Windows Update (Programme und Dienste wuauserv, BITS, DoSvc, UsoSvc, WaaSMedicSvc), den Zertifikatsdienst (CryptSvc) oder den
+  Virenschutz, steht „… – trifft Windows Update!“ im Grund, die Liste zeigt es rot, und eine Benachrichtigung kommt (höchstens einmal am Tag je Liste).
+- **VPN:** NetAdapters.IsVpn erkennt VPN- und Tunneladapter (Typ 53 wie NordLynx, WireGuard, OpenVPN-DCO; 131 Tunnel; 23 PPP; bekannte
+  Namen wie TAP-Windows, Wintun, AnyConnect, PANGP). Ihre Netze zählen für „Internet sperren“ nicht mehr als lokal (vorher nur Typ 131
+  ausgenommen), und die Datenrate der Kopfzeile zählt ihren Verkehr nicht doppelt. Beim Umschalten auf „Internet sperren“ mit
+  verbundenem VPN (Fenster und Infobereich) fragt SnitchBox nach: der Tunnel wird mitgesperrt.
+- 27 neue Kern-Tests (521 insgesamt), 33 neue Texte in allen 12 Sprachen.
+
 ## Offen
-- SNI-Auswertung bei DoH.
+- SNI-Auswertung bei DoH; DoH/DoT-Server erkennen (verschlüsseltes DNS umgeht Hostnamen und Blocklisten).
 - Namen aus dem TLS-Handshake (SNI) als Auswahl unter den DNS-Namen einer Adresse, damit gemeinsame Adressen eindeutig werden (Build 47).
 - Bewusst nicht umgesetzt (Entscheidung des Nutzers): Schutz ohne laufendes SnitchBox (dauerhafte WFP-Filter beim Hochfahren).

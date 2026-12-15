@@ -202,7 +202,8 @@ Check(ls.Rules[2].Direction == Direction.Incoming && !ls.Rules[2].Enabled && ls.
 var back = LsRules.Parse(LsRules.Export("Export", ls.Rules));
 Check(back.Rules.Count == 4 && back.Rules[1].Process == @"C:\Tools\curl.exe" && back.Rules[3].Targets.Count == 2 && back.Name == "Export", "lsrules schreiben und wieder lesen");
 var hosts = LsRules.Parse("# Kommentar\n0.0.0.0 ads.one.example\n127.0.0.1 localhost\n||adblock.example^\nplain.example.net # x\n! adblock-Kommentar\n0.0.0.0 0.0.0.0\n");
-Check(hosts.Denied.SetEquals(["ads.one.example", "adblock.example", "plain.example.net"]), "Textlisten lesen: " + string.Join(",", hosts.Denied));
+Check(hosts.Denied.SetEquals(["adblock.example", "plain.example.net"]) && hosts.DeniedHosts.SetEquals(["ads.one.example"]),
+    "Textlisten lesen (hosts-Zeilen genau, sonst mit Subdomains): " + string.Join(",", hosts.Denied) + " | " + string.Join(",", hosts.DeniedHosts));
 
 // ---- Engine
 var procs = new FakeProcs();
@@ -1750,6 +1751,139 @@ StorePackageTests.Run(Check);
     var f4 = WindowFit.Fit(new PixelRect(-3000, 200, -2200, 800), work, false);
     Check(f4 == new PixelRect(0, 128, 800, 728), $"Fenster: Lage auf abgestecktem Bildschirm zurückgeholt ({f4})");
     Check(WindowFit.Fit(new PixelRect(5, 5, 50, 50), new PixelRect(0, 0, 0, 0), true) == new PixelRect(5, 5, 50, 50), "Fenster: ohne Arbeitsbereich unverändert");
+}
+
+// ---- Telemetrie, Blocklisten und VPN (Build 51)
+{
+    // Stand der Liste aus ihrem Kopf
+    Check(LsRules.HeaderDate("Last modified: 11 Dec 2026 22:17 UTC") == new DateTime(2026, 12, 11)
+          && LsRules.HeaderDate("Updated: 2022-05-16T13:25:00Z02:12") == new DateTime(2022, 5, 16)
+          && LsRules.HeaderDate("Date: 13 December 2026 20:45:15 (UTC)") == new DateTime(2026, 12, 13)
+          && LsRules.HeaderDate("last updated:           Sun, 13 Dec 2026 21:29:06 GMT") == new DateTime(2026, 12, 13)
+          && LsRules.HeaderDate("Version: 2026.1211.2217.48") == new DateTime(2026, 12, 11),
+        "Blockliste: Stand aus dem Kopf (Hagezi, WindowsSpyBlocker, StevenBlack, Peter Lowe)");
+    Check(LsRules.HeaderDate("Version: 1.0") == null && LsRules.HeaderDate("Title: Updated: 2020-01-01") == null && LsRules.HeaderDate("Expires: 8 hours") == null
+          && LsRules.HeaderDate("Date: 2999-01-01") == null, "Blockliste: Versionsnummern, fremde Schlüssel und Daten in der Zukunft zählen nicht");
+    var spy = LsRules.Parse("### WindowsSpyBlocker - Hosts spy rules\n### Updated: 2022-05-16T13:25:00Z02:12\n0.0.0.0 v10.vortex-win.data.microsoft.com\n0.0.0.0 a.example b.example\n");
+    Check(spy.SourceDate == new DateTime(2022, 5, 16) && spy.Denied.Count == 0 && spy.DeniedHosts.SetEquals(["v10.vortex-win.data.microsoft.com", "a.example", "b.example"]),
+        "hosts-Datei: Stand gelesen, Einträge nur genau so (auch mehrere Namen je Zeile)");
+    Check(new Blocklist { SourceDate = spy.SourceDate }.Outdated(now) && !new Blocklist { SourceDate = now.AddMonths(-11) }.Outdated(now) && !new Blocklist().Outdated(now),
+        "Blockliste älter als ein Jahr gilt als veraltet");
+    var lsJson = LsRules.Parse("""{ "denied-remote-domains": ["Track.Example"], "denied-remote-hosts": ["exact.example.org"] }""");
+    Check(lsJson.Denied.SetEquals(["track.example"]) && lsJson.DeniedHosts.SetEquals(["exact.example.org"]) && lsJson.Count == 2, ".lsrules: Hosts genau, Domains mit Subdomains");
+    Check(LsRules.Presets.Any(x => x.Url.Contains("native.winoffice")) && !LsRules.Presets.Any(x => x.Url.Contains("WindowsSpyBlocker")) && !LsRules.Presets.Any(x => x.Name.Contains("Telemetry")),
+        "Vorschläge: Hagezi Microsoft Tracker statt WindowsSpyBlocker");
+
+    var mixed = new Blocklist { Name = "M", Domains = ["track.example"], Hosts = ["exact.example.org"], Count = 2 };
+    Check(mixed.Contains("track.example") && mixed.Contains("a.b.track.example") && mixed.Contains("exact.example.org")
+          && !mixed.Contains("sub.exact.example.org") && !mixed.Contains("example.org") && !mixed.Contains("example"), "Blockliste: Host genau, Domain samt Subdomains");
+
+    // Listendatei (Hosts nach einer Markierung) und Paketmarke der Regeln übers Speichern
+    var fileStore = new Store();
+    fileStore.Blocklists.Add(mixed);
+    fileStore.Rules.AddRange(WindowsPresets.Create(WindowsPresets.Telemetry, @"C:\Windows"));
+    fileStore.SaveBlocklist(mixed);
+    fileStore.Save();
+    var reread = Store.Load();
+    Check(reread.Blocklists.Single().Domains.SetEquals(["track.example"]) && reread.Blocklists.Single().Hosts.SetEquals(["exact.example.org"])
+          && reread.Rules.Count(r => r.Preset == WindowsPresets.Telemetry) == 4, "Speichern: Domains und genaue Hosts getrennt, Paketmarke der Regeln bleibt");
+
+    // DNS-Alias (CNAME): Ziel gelesen, getrennt gemerkt, nur für Blocklisten
+    var cnameAnswer = DnsAnswer("metrics.shop.example", (5, Name("Shop.Tracker.example")), (1, [203, 0, 113, 50]));
+    var aliasList = new List<string>();
+    Check(DnsReader.TryParseResponse(cnameAnswer, out var cq, new List<IpKey>(), aliasList) && cq == "metrics.shop.example" && aliasList.SequenceEqual(["shop.tracker.example"]),
+        "DNS: Ziel eines Alias (CNAME) gelesen");
+    var aliasProcs = new FakeProcs();
+    var ae = NewEngine(aliasProcs);
+    ae.SetDnsServers([IpKey.From(IPAddress.Parse("192.168.1.1"))]);
+    var trackerList = new Blocklist { Name = "Tracker", Domains = ["tracker.example"], Count = 1 };
+    var msList = new Blocklist { Name = "MS", Domains = ["update.microsoft.example"], Count = 1 };
+    ae.Mutate(st => { st.Blocklists.Add(trackerList); st.Blocklists.Add(msList); });
+    void AliasResolve(ushort port, string name, byte[] answer)
+    {
+        ae.Process(V4(17, "192.168.1.10", "192.168.1.1", UdpSeg(port, 53, DnsQuery(name))), outMeta, out _);
+        ae.Process(V4(17, "192.168.1.1", "192.168.1.10", UdpSeg(53, port, answer)), inMeta, out _);
+    }
+    AliasResolve(60200, "metrics.shop.example", cnameAnswer);
+    var hidden = IpKey.From(IPAddress.Parse("203.0.113.50"));
+    Check(ae.Hosts.Lookup(hidden).SequenceEqual(["metrics.shop.example"]) && ae.Hosts.LookupAliases(hidden).SequenceEqual(["shop.tracker.example"]),
+        "DNS-Alias getrennt vom Namen gemerkt");
+    Check(RuleSet.Build(new Store { Rules = [new Rule { Action = RuleAction.Deny, Remote = RemoteKind.Domains, Targets = ["tracker.example"] }] }, "b")
+              .Evaluate(new Connection { ProcessPath = @"C:\Apps\browser.exe", Remote = hidden, Port = 443, Protocol = Proto.Tcp, Hostnames = ["metrics.shop.example"], Aliases = ["shop.tracker.example"] }, now).Action == null,
+        "Aliase zählen nicht für Regeln (die nennen, was der Nutzer sieht)");
+    string? warned = null;
+    ae.ListBlocksProtected += (l, w, h) => warned = $"{l}|{w}|{h}";
+    aliasProcs.Ports[(true, 50500)] = new ProcessInfo(800, @"C:\Apps\browser.exe");
+    Check(ae.Process(V4(6, "192.168.1.10", "203.0.113.50", TcpSyn(50500, 443, 1)), outMeta, out _) == Verdict.Reject, "Tracker hinter DNS-Alias: von der Blockliste gesperrt");
+    var aliasRow = ae.History.Snapshot().Single(r => r.Template.Remote == hidden);
+    Check(aliasRow.Allowed == false && aliasRow.List == "Tracker" && aliasRow.Reason == "Blockliste Tracker – über Alias shop.tracker.example"
+          && trackerList.Hits == 1 && trackerList.LastHit == now && warned == null,
+        "Monitor: Liste und Alias im Grund, Treffer gezählt: " + aliasRow.Reason);
+
+    // Erlauben-Regel übergeht die Liste: der Grund sagt es
+    ae.Mutate(st => st.Rules.Add(new Rule { Action = RuleAction.Allow, Process = @"C:\Apps\browser.exe", Remote = RemoteKind.Hosts, Targets = ["metrics.shop.example"] }));
+    var overRow = ae.History.Snapshot().Single(r => r.Template.Remote == hidden);
+    Check(overRow.Allowed == true && overRow.List == null && overRow.Reason.EndsWith("– übergeht Blockliste Tracker"), "Erlauben-Regel übergeht Blockliste: im Grund genannt: " + overRow.Reason);
+    var general = RuleSet.Build(new Store { Rules = [new Rule { Action = RuleAction.Allow, Process = @"C:\Apps\browser.exe" }], Blocklists = [trackerList] }, "b")
+        .Evaluate(Conn(@"C:\Apps\browser.exe", "203.0.113.51", 443, "x.tracker.example"), now);
+    Check(general is { Action: RuleAction.Deny, Overridden: null } && general.Blocklist == trackerList, "„Jede Verbindung erlauben“ übergeht keine Blockliste (wie bisher)");
+
+    // Liste trifft Windows Update: Warnung im Grund, an der Liste und als Ereignis (einmal am Tag)
+    var svchost = @"C:\Windows\System32\svchost.exe";
+    AliasResolve(60201, "fe2.update.microsoft.example", DnsAnswer("fe2.update.microsoft.example", (1, [203, 0, 113, 61])));
+    aliasProcs.Ports[(true, 50501)] = new ProcessInfo(900, svchost, "wuauserv");
+    aliasProcs.Ports[(true, 50502)] = new ProcessInfo(900, svchost, "wuauserv");
+    Check(ae.Process(V4(6, "192.168.1.10", "203.0.113.61", TcpSyn(50501, 443, 1)), outMeta, out _) == Verdict.Reject
+          && warned == "MS|Windows Update|fe2.update.microsoft.example" && msList.SystemHit == "Windows Update" && msList.SystemHitHost == "fe2.update.microsoft.example",
+        "Blockliste sperrt Windows Update: Warnung (" + warned + ")");
+    var wuRow = ae.History.Snapshot().Single(r => r.Template.Remote == IpKey.From(IPAddress.Parse("203.0.113.61")));
+    Check(wuRow.Reason == "Blockliste MS – trifft Windows Update!", "Windows Update: der Grund warnt: " + wuRow.Reason);
+    warned = null;
+    ae.Process(V4(6, "192.168.1.10", "203.0.113.61", TcpSyn(50502, 80, 1)), outMeta, out _);
+    Check(warned == null && msList.Hits == 2, "Windows Update: Warnung höchstens einmal am Tag je Liste, Treffer zählen weiter");
+    Check(RuleSet.ProtectedComponent(new Connection { ProcessPath = svchost, Service = "CryptSvc" }) != null && RuleSet.ProtectedComponent(new Connection { ProcessPath = svchost, Service = "Dnscache" }) == null
+          && RuleSet.ProtectedComponent(Conn(@"C:\Apps\browser.exe", "1.2.3.4", 443)) == null, "geschützte Bestandteile: Zertifikatsdienst ja, andere Dienste und Programme nein");
+
+    // Regelpakete „Windows-Telemetrie sperren“ und „Fehlerberichte“
+    var telStore = new Store();
+    FactoryRules.Ensure(telStore, @"C:\Windows");
+    WindowsPresets.Set(telStore, WindowsPresets.Telemetry, true, @"C:\Windows");
+    WindowsPresets.Set(telStore, WindowsPresets.ErrorReports, true, @"C:\Windows");
+    Connection Win(string path, string service = "") => new()
+    {
+        ProcessPath = path.Contains('\\') ? path : @"C:\Windows\System32\" + path, Service = service, Direction = Direction.Outgoing, Protocol = Proto.Tcp,
+        Remote = IpKey.From(IPAddress.Parse("20.42.65.92")), Port = 443, Hostnames = ["v10.events.data.microsoft.com"],
+    };
+    var telRules = RuleSet.Build(telStore, "b");
+    Check(new[] { Win("svchost.exe", "DiagTrack"), Win("CompatTelRunner.exe"), Win("DeviceCensus.exe"), Win("wsqmcons.exe"), Win("svchost.exe", "WerSvc"),
+                  Win("WerFault.exe"), Win(@"C:\Windows\SysWOW64\WerFault.exe"), Win("wermgr.exe"), Win(@"C:\Windows\SysWOW64\wermgr.exe") }
+              .All(c => telRules.Evaluate(c, now).Action == RuleAction.Deny),
+        "Windows-Telemetrie und Fehlerberichte gesperrt (Dienste und Programme)");
+    Check(telRules.Evaluate(Win("svchost.exe", "wuauserv"), now).Action == RuleAction.Allow && telRules.Evaluate(Win("svchost.exe", "CryptSvc"), now).Action == RuleAction.Allow
+          && telRules.Evaluate(Win("svchost.exe"), now).Action == RuleAction.Allow, "Telemetrie gesperrt: Windows Update, Zertifikate und übrige Dienste bleiben erlaubt");
+    Check(WindowsPresets.IsOn(telStore, WindowsPresets.Telemetry) && WindowsPresets.IsOn(telStore, WindowsPresets.ErrorReports) && telStore.Rules.Count(r => r.Preset != null) == 9
+          && telStore.Rules.Where(r => r.Preset != null).All(r => r.Notes.Length > 0 && !r.Factory), "Regelpakete an: 9 Regeln mit Notiz, löschbar");
+    WindowsPresets.Set(telStore, WindowsPresets.Telemetry, true, @"C:\Windows");
+    Check(telStore.Rules.Count(r => r.Preset == WindowsPresets.Telemetry) == 4, "Paket erneut einschalten: keine doppelten Regeln");
+    WindowsPresets.Set(telStore, WindowsPresets.Telemetry, false, @"C:\Windows");
+    Check(!WindowsPresets.IsOn(telStore, WindowsPresets.Telemetry) && !WindowsPresets.IsOn(telStore, WindowsPresets.ErrorReports) && !telStore.Rules.Any(r => r.Preset != null)
+          && RuleSet.Build(telStore, "b").Evaluate(Win("svchost.exe", "DiagTrack"), now).Action == RuleAction.Allow,
+        "Telemetrie aus: beide Pakete entfernt, DiagTrack wieder über die Werksregel erlaubt");
+
+    var cleanStore = new Store();
+    WindowsPresets.Set(cleanStore, WindowsPresets.Telemetry, true, @"C:\Windows");
+    cleanStore.Rules.Add(new Rule { Action = RuleAction.Deny, Process = @"C:\Windows\System32\svchost.exe", Service = "DiagTrack" });
+    var cleanPlan = RuleCleanup.Plan(cleanStore.Rules, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Windows\System32\wsqmcons.exe" });
+    Check(cleanPlan.Rules.Count(r => r.Preset == WindowsPresets.Telemetry) == 4, "Aufräumen lässt die Regeln des Telemetrie-Pakets vollständig");
+
+    // VPN- und Tunneladapter
+    Check(NetAdapters.IsVpn(53, "NordLynx Tunnel", "NordLynx") && NetAdapters.IsVpn(53, "OpenVPN Data Channel Offload", "OpenVPN Data Channel Offload for NordVPN")
+          && NetAdapters.IsVpn(6, "TAP-Windows Adapter V9", "Ethernet 4") && NetAdapters.IsVpn(6, "Cisco AnyConnect Secure Mobility Client Virtual Miniport Adapter for Windows x64", "Ethernet 5")
+          && NetAdapters.IsVpn(6, "PANGP Virtual Ethernet Adapter Secure", "Ethernet 6") && NetAdapters.IsVpn(131, "Microsoft Teredo Tunneling Adapter", "Teredo")
+          && NetAdapters.IsVpn(23, "WAN Miniport (PPPOE)", "LAN-Verbindung* 7"),
+        "VPN-Adapter erkannt (NordLynx, OpenVPN-DCO, TAP, AnyConnect, GlobalProtect, Tunnel, PPP)");
+    Check(!NetAdapters.IsVpn(6, "Intel(R) I211 Gigabit Network Connection", "Ethernet 2") && !NetAdapters.IsVpn(71, "Intel(R) Wireless-AC 9260 160MHz", "WLAN")
+          && !NetAdapters.IsVpn(6, "Hyper-V Virtual Ethernet Adapter", "vEthernet (Default Switch)"), "echte Adapter und Hyper-V-Switch sind kein VPN");
 }
 
 try { Directory.Delete(Paths.Override!, true); } catch { }

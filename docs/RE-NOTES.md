@@ -721,7 +721,36 @@ User requests: SnitchBox had problems at low resolutions and always started rath
 - 20 new core tests (494 in total), 3 new texts in all 12 languages. Checked in the UI harness at 900 × 540 (German, Russian) and with a
   limited alert height.
 
+## Build 51 – telemetry, blocklists, VPN
+User’s request: better telemetry and tracking detection and avoidance; behaviour with a VPN and with “Block Internet” (analysis with
+reviewers, implemented “package 1 + VPN fix”).
+- **“Block Windows telemetry”** (blocklists page, WindowsPresets): denies outgoing the DiagTrack service (beats the “svchost.exe” factory
+  rule because a service rule is more specific) and CompatTelRunner, DeviceCensus, wsqmcons in System32; sub-item “error reports”:
+  WerSvc service, WerFault and wermgr (System32 and SysWOW64). The rules carry Rule.Preset, appear in the rule list, can be switched off
+  or deleted one by one; “Clean up rules” leaves them complete. Deliberately left out: AggregatorHost, dmwappushservice, Windows Update,
+  certificates, Defender. Note for Windows Insiders (Microsoft requires optional diagnostic data there).
+- **Suggestions:** WindowsSpyBlocker (unmaintained since 2022-05-16) replaced by “Hagezi Microsoft Tracker” (native.winoffice, maintained
+  daily); “Hagezi Light” without “Telemetry” in its name (it contains hardly any Windows telemetry). Lists already subscribed stay.
+- **List date** from its header (“Last modified”, “Updated”, “Date”, “last updated”, “Version: YYYY.MMDD…”; Blocklist.SourceDate);
+  older than a year: red with a warning sign and a note below the list.
+- **hosts entries exact:** lines “0.0.0.0 name …” and “denied-remote-hosts” block only exactly that name (Blocklist.Hosts), domain lists,
+  `||domain^` and “denied-remote-domains” including subdomains – as in Little Snitch. List file: domains first, after the line
+  “#exact-hosts” the exact hosts (older builds still read the file, then treating everything as a domain as before).
+- **DNS aliases (CNAME):** DnsReader reads the targets of CNAME records, HostCache keeps them apart from the names (Connection.Aliases,
+  also in the history). Only blocklists check them – so a tracker behind a subdomain of the site is caught (“… – via alias …”); rules
+  name what the user sees.
+- **List hits visible:** badge “List” (magenta) in the Network Monitor, search finds “List”, the list’s name and the reason; column
+  “Hits” per list (blocked connection attempts, last hit).
+- **Warnings:** if an allow rule overrides a blocklist, the reason names it (“… – overrides blocklist …”). If a list blocks Windows Update
+  (programs and the services wuauserv, BITS, DoSvc, UsoSvc, WaaSMedicSvc), the certificate service (CryptSvc) or virus protection, the
+  reason says “… – hits Windows Update!”, the list shows it in red, and a notification appears (at most once a day per list).
+- **VPN:** NetAdapters.IsVpn recognizes VPN and tunnel adapters (type 53 such as NordLynx, WireGuard, OpenVPN DCO; 131 tunnel; 23 PPP;
+  known names such as TAP-Windows, Wintun, AnyConnect, PANGP). Their networks no longer count as local for “Block Internet” (before,
+  only type 131 was excluded), and the header data rate no longer counts their traffic twice. Switching to “Block Internet” with a
+  connected VPN (window and tray) asks first: the tunnel is blocked as well.
+- 27 new core tests (521 in total), 33 new texts in all 12 languages.
+
 ## Open
-- SNI evaluation with DoH.
+- SNI evaluation with DoH; recognize DoH/DoT servers (encrypted DNS bypasses host names and blocklists).
 - Names from the TLS handshake (SNI) as a choice among the DNS names of an address, so that shared addresses become unambiguous (Build 47).
 - Deliberately not implemented (user’s decision): protection while SnitchBox is not running (persistent WFP filters at boot time).

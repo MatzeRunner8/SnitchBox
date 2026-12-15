@@ -94,7 +94,8 @@ public static class RuleCleanup
     /// Stelle treten kann (keine liegt in der Rangfolge zwischen w und n). Dann entscheidet SnitchBox ohne n genau wie mit ihr.</summary>
     public static bool MakesRedundant(Rule w, Rule n, IReadOnlyList<Rule> all)
     {
-        if (ReferenceEquals(w, n) || w.Id == n.Id || !w.Enabled || !n.Enabled || w.Factory || n.Factory) return false;
+        // Regeln eines Pakets („Windows-Telemetrie sperren“) bleiben vollständig – sonst schiene der Schalter ohne Grund halb aus.
+        if (ReferenceEquals(w, n) || w.Id == n.Id || !w.Enabled || !n.Enabled || w.Factory || n.Factory || n.Preset != null) return false;
         if (w.Action != n.Action || w.Direction != n.Direction || (w.Profile != null && w.Profile != n.Profile)) return false;
         if (w.Protocol != Proto.Any && w.Protocol != n.Protocol) return false;
         // Eine Regel für einen Dienst erfasst nur dessen Verbindungen; eine ohne Dienst erfasst auch die jedes Dienstes.
@@ -149,11 +150,12 @@ public static class RuleCleanup
         var generalized = 0;
         foreach (var r in list)
         {
-            if (r.Factory) continue;
+            if (r.Factory || r.Preset != null) continue;
             var p = AlertRules.ProcessPattern(r.Process);
             if (p != r.Process) { r.Process = p; generalized++; }
         }
-        var gone = list.RemoveAll(r => !r.Factory && r.Process.Length > 0 && vanished.Contains(r.Process));
+        // Paketregeln bleiben, auch wenn es ihr Programm (noch) nicht gibt: wsqmcons.exe etwa fehlt in manchen Windows-Fassungen.
+        var gone = list.RemoveAll(r => !r.Factory && r.Preset == null && r.Process.Length > 0 && vanished.Contains(r.Process));
         var redundant = 0;
         for (var i = 0; i < list.Count; i++)
         {

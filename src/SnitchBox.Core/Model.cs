@@ -42,6 +42,8 @@ public sealed class Rule
     public DateTime Created { get; set; } = DateTime.Now;
     /// <summary>Werksregel: lässt sich abschalten, aber nicht löschen.</summary>
     public bool Factory { get; set; }
+    /// <summary>Gehört zu einem Regelpaket (<see cref="WindowsPresets"/>, etwa „Windows-Telemetrie sperren“); null = eigene Regel.</summary>
+    public string? Preset { get; set; }
 
     /// <summary>Prozessangabe für den Windows-Kern (PID 4). Wird nur genau so verglichen, nie als Dateiname –
     /// sonst gälte eine Regel für „System“ auch für jede Datei C:\…\System.</summary>
@@ -130,6 +132,8 @@ public sealed class Connection
     public ushort Port { get; init; }
     /// <summary>Namen aus beobachteten DNS-Antworten, der neueste zuerst; leer, wenn unbekannt.</summary>
     public IReadOnlyList<string> Hostnames { get; init; } = [];
+    /// <summary>Ziele von DNS-Aliasen (CNAME) zu diesen Namen – nur für Blocklisten (Tracker hinter einer Subdomain der Seite).</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
 
     public string ProcessName => ProcessPath.Length == 0 ? Loc.T("Unbekannter Prozess", "Unknown Process") : Rule.NameOf(ProcessPath);
     public string Host => Hostnames.Count > 0 ? Hostnames[0] : Remote.ToString();
@@ -202,9 +206,42 @@ public sealed class Blocklist
     public string Url { get; set; } = "";
     public bool Enabled { get; set; } = true;
     public DateTime? Updated { get; set; }
+    /// <summary>Stand der Liste laut ihrem eigenen Kopf (null = unbekannt). Ist er alt, wird die Liste nicht mehr gepflegt.</summary>
+    public DateTime? SourceDate { get; set; }
     public int Count { get; set; }
+    /// <summary>Gesperrte Verbindungsversuche (neue Verbindungen, nicht Pakete) und der letzte davon.</summary>
+    public long Hits { get; set; }
+    public DateTime? LastHit { get; set; }
+    /// <summary>Zuletzt hat die Liste Windows Update oder den Virenschutz gesperrt: was (null = nie), wohin und wann.</summary>
+    public string? SystemHit { get; set; }
+    public string? SystemHitHost { get; set; }
+    public DateTime? SystemHitTime { get; set; }
     /// <summary>Kleingeschriebene Domains; ein Eintrag sperrt auch alle Subdomains.</summary>
     [JsonIgnore] public HashSet<string> Domains { get; set; } = [];
+    /// <summary>Kleingeschriebene Hostnamen, die nur genau so gesperrt sind (aus hosts-Dateien).</summary>
+    [JsonIgnore] public HashSet<string> Hosts { get; set; } = [];
+
+    /// <summary>Älter als ein Jahr: die Liste wird vermutlich nicht mehr gepflegt.</summary>
+    public bool Outdated(DateTime now) => SourceDate is { } d && d < now.AddYears(-1);
+
+    /// <summary>Steht der Hostname (kleingeschrieben) auf der Liste – genau oder über eine seiner Domains (ohne die TLD allein)?</summary>
+    public bool Contains(string host)
+    {
+        if (Hosts.Contains(host)) return true;
+        var s = host;
+        while (true)
+        {
+            if (Domains.Contains(s)) return true;
+            var dot = s.IndexOf('.');
+            if (dot < 0) return false;
+            s = s[(dot + 1)..];
+            if (s.IndexOf('.') < 0) return false;
+        }
+    }
+
+    /// <summary>In der Listendatei trennt diese Zeile die Domains von den genauen Hosts. Ältere Fassungen lesen sie als (nie passende)
+    /// Domain und die Hosts danach als Domains – so wie sie es immer getan haben.</summary>
+    public const string HostsMarker = "#exact-hosts";
 }
 
 /// <summary>Alles, was gespeichert wird: Einstellungen, Regeln, Blocklisten (Einträge je Liste in eigener Datei).</summary>
@@ -247,7 +284,16 @@ public sealed class Store
         {
             try
             {
-                if (File.Exists(ListPath(b.Id))) b.Domains = new HashSet<string>(File.ReadLines(ListPath(b.Id)), StringComparer.Ordinal);
+                if (File.Exists(ListPath(b.Id)))
+                {
+                    var target = b.Domains = new HashSet<string>(StringComparer.Ordinal);
+                    b.Hosts = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var line in File.ReadLines(ListPath(b.Id)))
+                    {
+                        if (line == Blocklist.HostsMarker) target = b.Hosts;
+                        else if (line.Length > 0) target.Add(line);
+                    }
+                }
             }
             catch (Exception e) { Log.Write($"Blockliste {b.Name} unlesbar: {e.Message}"); }
         }
@@ -299,8 +345,9 @@ public sealed class Store
         catch (Exception e) { Log.Write("Sicherung der Konfiguration fehlgeschlagen: " + e.Message); }
     }
 
-    /// <summary>Schreibt die Einträge einer Liste (Standard: ihre aktuellen). Ohne Sperre der Engine aufrufbar.</summary>
-    public void SaveBlocklist(Blocklist b, IEnumerable<string>? domains = null)
+    /// <summary>Schreibt die Einträge einer Liste (Standard: ihre aktuellen): erst die Domains, nach <see cref="Blocklist.HostsMarker"/>
+    /// die genauen Hosts. Ohne Sperre der Engine aufrufbar.</summary>
+    public void SaveBlocklist(Blocklist b, IEnumerable<string>? domains = null, IEnumerable<string>? hosts = null)
     {
         lock (_fileGate)
         {
@@ -308,7 +355,14 @@ public sealed class Store
             {
                 var path = ListPath(b.Id);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                WriteFresh(path + ".tmp", w => { foreach (var d in domains ?? b.Domains) w.WriteLine(d); });
+                WriteFresh(path + ".tmp", w =>
+                {
+                    foreach (var d in domains ?? b.Domains) w.WriteLine(d);
+                    var exact = (hosts ?? b.Hosts).ToList();
+                    if (exact.Count == 0) return;
+                    w.WriteLine(Blocklist.HostsMarker);
+                    foreach (var h in exact) w.WriteLine(h);
+                });
                 File.Move(path + ".tmp", path, true);
             }
             catch (Exception e) { Log.Write("Blockliste speichern fehlgeschlagen: " + e.Message); }

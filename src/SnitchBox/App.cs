@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -193,6 +194,13 @@ public sealed class App : Application
         _tray = new Tray(ShowMain, ShowAlert, QuitAsked);
         Engine.AlertsChanged += () => Dispatcher.BeginInvoke(UpdateAlert);
         Engine.RulesChanged += () => Dispatcher.BeginInvoke(() => _tray?.Refresh());
+        Engine.ListBlocksProtected += (list, what, host) =>
+        {
+            Log.Write($"Blockliste {list} sperrt {what}: {host}");
+            Dispatcher.BeginInvoke(() => _tray?.Notify(Loc.F("Blockliste sperrt {0}", "Blocklist blocks {0}", what),
+                Loc.F("„{0}“ sperrt {1} ({2}). Erlaube den Host mit einer Regel oder schalte die Liste ab.",
+                      "“{0}” blocks {1} ({2}). Allow the host with a rule or turn the list off.", list, what, host)));
+        };
         NetworkWatcher = new NetworkProfileWatcher(Engine);
 
         // Stündlich: Blocklisten, die älter als ein Tag sind, neu laden.
@@ -369,6 +377,40 @@ public sealed class App : Application
             return false;
         Engine.Mutate(s => s.Settings.FilterEnabled = on);
         return true;
+    }
+
+    /// <summary>Betriebsart wechseln (Hauptfenster und Infobereich). Vor „Internet sperren“ bei verbundenem VPN nachfragen: Der VPN-Server
+    /// liegt im Internet, der Tunnel wird mitgesperrt. Liefert false, wenn der Nutzer abbricht.</summary>
+    internal static bool SetMode(OperationMode mode)
+    {
+        var current = Engine.Read(s => s.Settings.Mode);
+        if (mode == current) return true;
+        if (mode == OperationMode.BlockInternet && !DemoMode && ActiveVpn() is { } vpn && !ConfirmUnprotected(Loc.F(
+                "Das VPN „{0}“ ist verbunden.\n\n„Internet sperren“ sperrt auch den VPN-Tunnel – der VPN-Server liegt im Internet. Das VPN verliert die Verbindung, und manche VPN-Programme sperren dann zusätzlich das lokale Netz (etwa NordVPN mit Kill Switch oder mit „Unsichtbarkeit im LAN“). Trenne das VPN am besten vorher.\n\nTrotzdem sperren?",
+                "The VPN “{0}” is connected.\n\n“Block Internet” also blocks the VPN tunnel – the VPN server is on the Internet. The VPN loses its connection, and some VPN apps then block the local network as well (for example NordVPN with Kill Switch or with “Invisibility on LAN”). Best disconnect the VPN first.\n\nBlock anyway?", vpn)))
+            return false;
+        Engine.Mutate(s => s.Settings.Mode = mode);
+        return true;
+    }
+
+    /// <summary>Name eines verbundenen VPN-Adapters (mit eigener Adresse, ohne Teredo, 6to4 und IP-HTTPS), sonst null.</summary>
+    internal static string? ActiveVpn()
+    {
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback
+                    || !NetAdapters.IsVpn((int)ni.NetworkInterfaceType, ni.Description, ni.Name)) continue;
+                var text = ni.Name + " " + ni.Description;
+                if (text.Contains("Teredo", StringComparison.OrdinalIgnoreCase) || text.Contains("6to4", StringComparison.OrdinalIgnoreCase)
+                    || text.Contains("IP-HTTPS", StringComparison.OrdinalIgnoreCase) || text.Contains("isatap", StringComparison.OrdinalIgnoreCase)) continue;
+                if (ni.GetIPProperties().UnicastAddresses.Any(u => !u.Address.IsIPv6LinkLocal && !System.Net.IPAddress.IsLoopback(u.Address)))
+                    return ni.Name;
+            }
+        }
+        catch { }
+        return null;
     }
 
     /// <summary>„Beenden“ im Infobereich: Ohne laufendes SnitchBox wird nicht gefiltert – solange gerade gefiltert wird, erst nachfragen.</summary>
@@ -734,6 +776,19 @@ internal sealed class Tray : IDisposable
 
     public void Refresh() => Refresh(true);
 
+    /// <summary>Warnung als Sprechblase bzw. Benachrichtigung von Windows.</summary>
+    public void Notify(string title, string text)
+    {
+        var d = new TrayNative.NOTIFYICONDATAW
+        {
+            cbSize = (uint)Marshal.SizeOf<TrayNative.NOTIFYICONDATAW>(), hWnd = _source.Handle, uID = 1,
+            uFlags = 0x10 /*NIF_INFO*/, uCallbackMessage = WM_TRAY, hIcon = _icon, szTip = _tip,
+            szInfo = text.Length > 255 ? text[..255] : text, szInfoTitle = title.Length > 63 ? title[..63] : title,
+            dwInfoFlags = 0x2, // NIIF_WARNING
+        };
+        TrayNative.Shell_NotifyIconW(1 /*NIM_MODIFY*/, ref d);
+    }
+
     private void Refresh(bool send)
     {
         var (mode, on, profile) = App.Engine.Read(s => (s.Settings.Mode, s.Settings.FilterEnabled, s.Settings.ActiveProfile));
@@ -789,7 +844,7 @@ internal sealed class Tray : IDisposable
         Item(menu, Loc.T("Netzwerkfilter", "Network Filter"), () => App.SetFilterEnabled(!settings.FilterEnabled), settings.FilterEnabled);
         foreach (var m in Enum.GetValues<OperationMode>())
         {
-            var item = Item(menu, ModeTitle(m), () => App.Engine.Mutate(s => s.Settings.Mode = m), settings.Mode == m);
+            var item = Item(menu, ModeTitle(m), () => App.SetMode(m), settings.Mode == m);
             item.Foreground = Ui.ModeBrush(m);
             item.FontWeight = FontWeights.SemiBold;
         }
