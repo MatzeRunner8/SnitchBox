@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Windows;
@@ -48,12 +49,16 @@ public sealed class App : Application
     private MainWindow? _main;
     private AlertWindow? _alert;
     private DispatcherTimer? _housekeeping, _historyTimer;
+    private Timer? _expiryTimer;
     private Demo? _demo;
+    private bool _quitting;
 
     internal static FirewallEngine Engine { get; private set; } = null!;
     internal static FilterService Service { get; private set; } = null!;
     /// <summary>Schaltet das Profil je Netzwerk um (Einstellungen → Profile).</summary>
     internal static NetworkProfileWatcher? NetworkWatcher { get; private set; }
+    /// <summary>Startet den Netzwerkfilter samt Treiber (Prüfungen ohne Treiber setzen hier etwas anderes ein).</summary>
+    internal Func<bool> StartFilter { get; init; } = () => Service.Start();
 
     /// <summary>Profil von Hand wählen (Kopfzeile, Infobereich, neues Profil); siehe <see cref="NetworkProfiles.ChooseByHand"/>.</summary>
     internal static void ChooseProfileByHand(string? profile, Action<Store>? alsoChange = null)
@@ -73,6 +78,10 @@ public sealed class App : Application
 
     /// <summary>Symbol und Tooltip im Infobereich neu setzen (etwa nach einem Neustart des Filters).</summary>
     internal void RefreshTray() => _tray?.Refresh();
+
+    /// <summary>Für Prüfungen: nur Fenster und Abläufe, kein Programmstart. WPF ruft <see cref="OnStartup"/> schon mit der ersten verarbeiteten
+    /// Nachricht auf, auch ohne Run – eine Prüfung arbeitete sonst mit dem echten Datenordner und dem Treiber.</summary>
+    internal bool WindowsOnly { get; init; }
 
     internal App(string[] args, EventWaitHandle showEvent)
     {
@@ -96,6 +105,7 @@ public sealed class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (WindowsOnly) return;
         try { Start(); }
         catch (Exception ex)
         {
@@ -157,9 +167,20 @@ public sealed class App : Application
             AlertRules.TempRoots, windows);
         // Windows-Programme mit verständlichem Namen und Kategorie-Symbol (nur an geschützten Windows-Orten).
         WindowsProcesses.Configure(windows, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
-        var store = Store.Load();
+        if (LoadStore() is not { } store)
+        {
+            Shutdown(1);
+            return;
+        }
         // Gewählte Sprache aus den Einstellungen (--lang hat Vorrang).
         if (langArg == null && store.Settings.Language != null) Loc.Language = store.Settings.Language;
+        if (store.LoadProblem is { } damaged)
+        {
+            void Report() => MessageBox.Show(damaged, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            // Vor der Begrüßung (sie käme sonst ohne Erklärung); sonst erst filtern, dann melden.
+            if (!store.Settings.FirstRunDone) Report();
+            else Dispatcher.BeginInvoke(Report);
+        }
         FactoryRules.Ensure(store, Environment.GetFolderPath(Environment.SpecialFolder.Windows));
         if (!store.Settings.FirstRunDone)
         {
@@ -182,16 +203,68 @@ public sealed class App : Application
         Engine = new FirewallEngine(store, DemoMode ? _demo! : Service, BootId.Current()) { SelfPath = Environment.ProcessPath ?? "" };
         // Verlauf des Netzwerkmonitors von früher – vor dem ersten neuen Eintrag.
         LoadHistory();
-        if (DemoMode) _demo!.Start(Engine);
-        else
+        Connect(() =>
         {
+            if (DemoMode)
+            {
+                _demo!.Start(Engine);
+                return;
+            }
             Service.Attach(Engine);
-            if (!Service.Start())
+            if (!StartFilter())
                 MessageBox.Show(Loc.T("Der Netzwerkfilter konnte nicht gestartet werden:\n\n", "The network filter could not be started:\n\n") + Service.Error
                                 + "\n\n" + Loc.T("Details stehen in ", "Details are in ") + Log.FilePath, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-
+        });
+        NetworkWatcher = new NetworkProfileWatcher(Engine);
+        // Erst jetzt: Solange beim Start eine Meldung offen ist (der Treiber läuft nicht), soll niemand über das Symbol schon Fenster öffnen oder beenden.
         _tray = new Tray(ShowMain, ShowAlert, QuitAsked);
+
+        // Stündlich: Blocklisten, die älter als ein Tag sind, neu laden.
+        _housekeeping = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        _housekeeping.Tick += (_, _) => UpdateBlocklists();
+        _housekeeping.Start();
+        // Befristete Regeln enden pünktlich, auch wenn gerade nichts im Netz geschieht (im Hintergrund: Ablaufen schreibt die Konfiguration).
+        _expiryTimer = new Timer(_ =>
+        {
+            try
+            {
+                Engine.ExpireRules();
+                Engine.SavePending();
+            }
+            catch (Exception e) { Log.Write("Regeln ablaufen lassen: " + e); }
+        }, null, 2000, 2000);
+        // Alle fünf Minuten den Verlauf und die Trefferzähler der Blocklisten sichern (nur wenn sich etwas geändert hat); dazu beim Beenden
+        // und beim Abmelden.
+        _historyTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+        _historyTimer.Tick += (_, _) =>
+        {
+            SaveHistory(background: true);
+            ThreadPool.QueueUserWorkItem(_ => SaveStatistics());
+        };
+        _historyTimer.Start();
+        SessionEnding += (_, _) =>
+        {
+            SaveStatistics(last: true);
+            SaveHistory(background: false);
+        };
+        Dispatcher.BeginInvoke(UpdateBlocklists, DispatcherPriority.ApplicationIdle);
+
+        var waiter = new Thread(() =>
+        {
+            while (_showEvent.WaitOne()) Dispatcher.BeginInvoke(ShowMain);
+        }) { IsBackground = true, Name = "ShowWaiter" };
+        waiter.Start();
+        ListenForQuit(@"Global\SnitchBox.Quit");
+
+        if (!_args.Contains("--tray")) ShowMain();
+        if (!DemoMode) ThreadPool.QueueUserWorkItem(_ => CheckAutostartTarget());
+        WarnAboutRiskyEnvironment();
+    }
+
+    /// <summary>Oberfläche mit Engine und Filter verbinden, dann erst filtern: Eine Nachfrage kann schon mit dem ersten Paket entstehen, und ein
+    /// zweiter Versuch derselben Verbindung meldet sich nicht noch einmal – sie bliebe unbemerkt angehalten.</summary>
+    internal void Connect(Action startFilter)
+    {
         Engine.AlertsChanged += () => Dispatcher.BeginInvoke(UpdateAlert);
         Engine.RulesChanged += () => Dispatcher.BeginInvoke(() => _tray?.Refresh());
         Engine.ListBlocksProtected += (list, what, host) =>
@@ -201,28 +274,98 @@ public sealed class App : Application
                 Loc.F("„{0}“ sperrt {1} ({2}). Erlaube den Host mit einer Regel oder schalte die Liste ab.",
                       "“{0}” blocks {1} ({2}). Allow the host with a rule or turn the list off.", list, what, host)));
         };
-        NetworkWatcher = new NetworkProfileWatcher(Engine);
+        Service.Failed += () => Dispatcher.BeginInvoke(FilterFailed);
+        startFilter();
+        UpdateAlert(); // eine schon offene Nachfrage zeigen
+    }
 
-        // Stündlich: Blocklisten, die älter als ein Tag sind, neu laden.
-        _housekeeping = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
-        _housekeeping.Tick += (_, _) => UpdateBlocklists();
-        _housekeeping.Start();
-        // Alle fünf Minuten den Verlauf sichern (nur wenn sich etwas geändert hat); dazu beim Beenden und beim Abmelden.
-        _historyTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
-        _historyTimer.Tick += (_, _) => SaveHistory(background: true);
-        _historyTimer.Start();
-        SessionEnding += (_, _) => SaveHistory(background: false);
-        Dispatcher.BeginInvoke(UpdateBlocklists, DispatcherPriority.ApplicationIdle);
-
-        var waiter = new Thread(() =>
+    /// <summary>Das Setup beendet SnitchBox über dieses Ereignis, damit Verlauf und Trefferzähler gesichert sind und der Filter geordnet endet
+    /// (installer/Setup.cs, StopApp). Auslösen dürfen es nur Administratoren und das System, sonst könnte jedes Programm die Firewall abschalten.
+    /// null, wenn es sich nicht so anlegen ließ; das Setup beendet SnitchBox dann hart.</summary>
+    internal EventWaitHandle? ListenForQuit(string name)
+    {
+        EventWaitHandle quit;
+        try
         {
-            while (_showEvent.WaitOne()) Dispatcher.BeginInvoke(ShowMain);
-        }) { IsBackground = true, Name = "ShowWaiter" };
-        waiter.Start();
+            var security = new EventWaitHandleSecurity();
+            // OW = Besitzer: nur warten. Ohne den Eintrag dürfte der Benutzer, dem das Ereignis gehört, dessen Rechte auch ohne Administratorrechte ändern.
+            security.SetSecurityDescriptorSddlForm("D:P(A;;0x1F0003;;;BA)(A;;0x1F0003;;;SY)(A;;0x100000;;;OW)");
+            quit = EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, name, out var created, security);
+            if (!created)
+            {
+                quit.Dispose();
+                throw new InvalidOperationException("Den Namen benutzt schon ein anderes Programm");
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Write("Geordnetes Beenden durch das Setup nicht möglich: " + e.Message);
+            return null;
+        }
+        new Thread(() =>
+        {
+            quit.WaitOne();
+            Log.Write("Das Setup beendet SnitchBox");
+            Dispatcher.BeginInvoke(Quit);
+        }) { IsBackground = true, Name = "QuitWaiter" }.Start();
+        return quit;
+    }
 
-        if (!_args.Contains("--tray")) ShowMain();
-        if (!DemoMode) ThreadPool.QueueUserWorkItem(_ => CheckAutostartTarget());
-        WarnAboutRiskyEnvironment();
+    /// <summary>Der Filter hat von selbst aufgehört: überall anzeigen und anbieten, ihn neu zu starten.</summary>
+    private void FilterFailed()
+    {
+        ShowFilterState();
+        if (Service.Running) return; // schon wieder: im Fenster neu gestartet, bevor diese Meldung an der Reihe war
+        if (MessageBox.Show(Service.Error + "\n\n" + Loc.T("Den Netzwerkfilter jetzt neu starten?", "Restart the network filter now?"),
+                Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes) != MessageBoxResult.Yes) return;
+        // Während die Frage offen war, kann SnitchBox beendet (Infobereich, Setup) oder der Filter anders gestartet worden sein.
+        if (_quitting || Service.Running) return;
+        if (!StartFilter())
+            MessageBox.Show(Loc.T("Der Netzwerkfilter konnte nicht gestartet werden:\n\n", "The network filter could not be started:\n\n") + Service.Error,
+                Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        ShowFilterState();
+    }
+
+    /// <summary>Infobereich, Kopfzeile und Einstellungen zeigen, ob der Filter läuft.</summary>
+    internal void ShowFilterState()
+    {
+        RefreshTray();
+        _main?.ReloadFilterState();
+    }
+
+    /// <summary>Trefferzähler der Blocklisten und nicht gespeicherte Änderungen sichern (<see cref="FirewallEngine.SaveStatistics"/>).
+    /// <paramref name="last"/>: SnitchBox endet gleich. Hält ein anderes Programm die Konfiguration gerade offen, wartet es bis zu zwei Sekunden.</summary>
+    private static void SaveStatistics(bool last = false)
+    {
+        try
+        {
+            var saved = Engine.SaveStatistics();
+            for (var i = 0; !saved && last && i < 5; i++)
+            {
+                Thread.Sleep(200);
+                saved = Engine.SaveStatistics();
+            }
+            if (!saved && last) Log.Write("Die letzten Änderungen ließen sich nicht speichern");
+        }
+        catch (Exception e) { Log.Write("Trefferzähler sichern: " + e.Message); }
+    }
+
+    /// <summary>Konfiguration laden. Ist sie da, aber gerade nicht lesbar (ein anderes Programm hält sie offen), fragt SnitchBox nach, statt mit
+    /// Werkseinstellungen zu starten: Das nächste Speichern ersetzte sonst die eigenen Regeln. null = beenden.</summary>
+    internal static Store? LoadStore()
+    {
+        while (true)
+        {
+            try { return Store.Load(); }
+            catch (ConfigUnavailableException e)
+            {
+                var again = MessageBox.Show(e.Message + "\n\n" + Loc.T(
+                        "Damit deine Regeln nicht verloren gehen, startet SnitchBox so nicht. Bis dahin wird nicht gefiltert.\n\nNoch einmal versuchen? Sonst beendet sich SnitchBox.",
+                        "To keep your rules from being lost, SnitchBox does not start like this. Until then nothing is filtered.\n\nTry again? Otherwise SnitchBox quits."),
+                    Title, MessageBoxButton.RetryCancel, MessageBoxImage.Warning, MessageBoxResult.Retry);
+                if (again != MessageBoxResult.Retry) return null;
+            }
+        }
     }
 
     /// <summary>Umgebungsvariablen, über die die .NET-Laufzeit fremden Code lädt (Profiler, Diagnose-Ports, zusätzliche
@@ -287,7 +430,7 @@ public sealed class App : Application
                 text = Autostart.WarningText(command, writers, false);
             }
             if (Engine.Read(s => s.Settings.AutostartWarnedBuild) == Build) return;
-            Engine.Mutate(s => s.Settings.AutostartWarnedBuild = Build);
+            Engine.SaveUiSetting(s => s.AutostartWarnedBuild = Build);
             Dispatcher.BeginInvoke(() => MessageBox.Show(text, Title, MessageBoxButton.OK, MessageBoxImage.Warning));
         }
         catch (Exception e) { Log.Write("Autostart prüfen: " + e.Message); }
@@ -297,7 +440,7 @@ public sealed class App : Application
     {
         if (DemoMode) return;
         var due = Engine.Read(s => s.Settings.BlocklistAutoUpdate
-            ? s.Blocklists.Where(b => b.Enabled && b.Url.Length > 0 && (b.Updated == null || DateTime.Now - b.Updated > TimeSpan.FromDays(1))).ToList()
+            ? s.Blocklists.Where(b => b.Due(DateTime.Now)).ToList()
             : []);
         foreach (var b in due) _ = BlocklistUpdater.UpdateAsync(Engine, b);
     }
@@ -423,13 +566,17 @@ public sealed class App : Application
         Quit();
     }
 
-    private void Quit()
+    internal void Quit()
     {
+        if (_quitting) return;
+        _quitting = true;
         _housekeeping?.Stop();
         _historyTimer?.Stop();
+        _expiryTimer?.Dispose();
         SaveHistory(background: false);
         _demo?.Stop();
         Service.Dispose();
+        SaveStatistics(last: true); // nach dem letzten Paket
         NetworkWatcher?.Dispose();
         _tray?.Dispose();
         Log.Write("Beendet");

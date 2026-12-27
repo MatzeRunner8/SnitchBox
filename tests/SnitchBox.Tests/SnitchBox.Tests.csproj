@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/SnitchBox.Core/SnitchBox.Core.csproj" />
+    <!-- Ablauf des Installers (der übrige Installer ist ein .NET-Framework-Programm und wird hier nicht übersetzt) -->
+    <Compile Include="../../installer/SafeInstall.cs" Link="SafeInstall.cs" />
   </ItemGroup>
 </Project>

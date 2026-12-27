@@ -216,8 +216,15 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
     }
 
     public bool Running { get; private set; }
-    /// <summary>Lesbare Ursache, wenn der Treiber nicht startet.</summary>
+    /// <summary>Lesbare Ursache, wenn der Treiber nicht startet oder der Filter von selbst aufgehört hat.</summary>
     public string? Error { get; private set; }
+    /// <summary>Der Filter hat von selbst aufgehört, etwa weil der Treiber entladen wurde. Dann ist schon alles freigegeben, <see cref="Running"/>
+    /// ist false, und <see cref="Error"/> nennt den Grund. Vom Thread-Pool gemeldet, je Start höchstens einmal.</summary>
+    public event Action? Failed;
+    // Start und Stop nacheinander: Bedienung, Beenden und ein unerwartetes Ende können zusammentreffen.
+    private readonly object _lifecycle = new();
+    // Zählt die Starts: Das verspätet gemeldete Ende eines früheren Laufs darf einen inzwischen neu gestarteten Filter nicht anhalten.
+    private int _run;
 
     public void Attach(FirewallEngine engine)
     {
@@ -259,8 +266,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                         Port = incoming ? localPort : remotePort,
                         Hostnames = engine.Hosts.Lookup(remote), Aliases = engine.Hosts.LookupAliases(remote),
                     };
-                    var d = after.Evaluate(conn, now);
-                    if (d.Action != RuleAction.Deny || before.Evaluate(conn, now).Action == RuleAction.Deny) return null;
+                    if (!RuleSet.NewlyDenied(before, after, conn, now, out var d)) return null;
                     reasons[conn] = d.Reason;
                     return conn;
                 }
@@ -351,7 +357,11 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
 
     public bool Start()
     {
-        if (Running) return true;
+        lock (_lifecycle) return Running || Open();
+    }
+
+    private bool Open()
+    {
         if (_engine == null) throw new InvalidOperationException("Attach fehlt");
         // Windows für ARM (z. B. in UTM auf einem Mac mit Apple-Chip): Den offiziellen Treiber gibt es nur für x64 – gar nicht erst laden
         // (Windows meldete sonst nur „Treiber blockiert“, Fehler 1275). Der ARM-Testbuild bringt einen selbst übersetzten mit, der nur im
@@ -416,6 +426,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         {
             Log.Write("Treiberstart: " + e);
             Error = e.Message;
+            CloseHandles(); // ein offenes Handle ohne Empfänger hielte das Netz an
             return false;
         }
         finally
@@ -436,32 +447,56 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
             WinDivert.SetParam(_meter, WinDivert.ParamQueueTime, 1000);
         }
 
-        RefreshDnsServers();
-        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
-        _dnsTimer = new Timer(_ => RefreshDnsServers(), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
         FlushDnsCache();
-        _stop = false;
-        _netThread = new Thread(NetworkLoop) { IsBackground = true, Name = "SnitchBox.Network", Priority = ThreadPriority.AboveNormal };
-        _netThread.Start();
-        if (_sock != WinDivert.Invalid)
-        {
-            _sockThread = new Thread(SocketLoop) { IsBackground = true, Name = "SnitchBox.Sockets" };
-            _sockThread.Start();
-        }
-        if (_meter != WinDivert.Invalid)
-        {
-            _meterThread = new Thread(MeterLoop) { IsBackground = true, Name = "SnitchBox.Meter" };
-            _meterThread.Start();
-            _commitThread = new Thread(CommitLoop) { IsBackground = true, Name = "SnitchBox.MeterCommit" };
-            _commitThread.Start();
-        }
-        Running = true;
-        Error = null;
+        if (!Begin(NetworkLoop)) return false;
         Log.Write("Netzwerkfilter läuft");
         // Startet SnitchBox schon mit „Internet sperren“, trennen: bestehende Internetverbindungen (vor dem Start aufgebaut).
         if (_engine is { } started && started.Read(st => st.Settings.FilterEnabled && st.Settings.Mode == OperationMode.BlockInternet))
             OnRulesApplied(RuleSet.Empty, started.CurrentRules);
         return true;
+    }
+
+    /// <summary>Schleifen starten – ab hier wird gefiltert. Die Empfangsschleife ist austauschbar: So lässt sich ihr vorzeitiges Ende ohne
+    /// Treiber prüfen.</summary>
+    internal bool Begin(Func<int> receive)
+    {
+        lock (_lifecycle)
+        {
+            if (Running) return true;
+            Running = true;
+            Error = null;
+            _stop = false;
+            try
+            {
+                RefreshDnsServers();
+                NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+                _dnsTimer = new Timer(_ => RefreshDnsServers(), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+                Volatile.Write(ref _socketLag, 0);
+                var run = ++_run;
+                _netThread = StartThread(() => Watch(run, receive), "SnitchBox.Network", ThreadPriority.AboveNormal);
+                if (_sock != WinDivert.Invalid) _sockThread = StartThread(SocketLoop, "SnitchBox.Sockets");
+                if (_meter != WinDivert.Invalid)
+                {
+                    _meterThread = StartThread(MeterLoop, "SnitchBox.Meter");
+                    _commitThread = StartThread(CommitLoop, "SnitchBox.MeterCommit");
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                // Halb gestartet heißt: Handles offen, aber niemand holt die Pakete ab – das Netz hinge. Also alles wieder freigeben.
+                Stop(null, e.Message);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Liefert nur einen Thread, der wirklich läuft: Auf einen nie gestarteten (kein Speicher mehr) könnte Stop nicht warten.</summary>
+    private static Thread StartThread(ThreadStart loop, string name, ThreadPriority priority = ThreadPriority.Normal)
+    {
+        var t = new Thread(loop) { IsBackground = true, Name = name, Priority = priority };
+        t.Start();
+        return t;
     }
 
     /// <summary>Leert den DNS-Zwischenspeicher von Windows. So fragt der Rechner Namen neu ab und SnitchBox sieht die
@@ -577,10 +612,37 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         _ => Loc.F("Der Treiber ließ sich nicht starten (Windows-Fehler {0}).", "The driver could not be started (Windows error {0}).", code),
     };
 
-    private void NetworkLoop()
+    /// <summary>Führt die Empfangsschleife aus und bemerkt, wenn sie endet, ohne dass jemand den Filter anhält. Dann müssen die Treiber-Handles
+    /// sofort zu: Solange sie offen sind, reiht Windows jede neue Verbindung für ein Programm ein, das sie nicht mehr abholt – das Netz hinge.</summary>
+    private void Watch(int run, Func<int> loop)
+    {
+        string cause;
+        try { cause = Loc.F("Windows-Fehler {0}", "Windows error {0}", loop()); }
+        catch (Exception e)
+        {
+            Log.Write("Empfangsschleife: " + e);
+            cause = e.Message;
+        }
+        if (_stop) return;
+        // Nicht in diesem Thread: Stop wartet auf sein Ende.
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                if (Stop(run, Loc.F("Der Netzwerkfilter hat unerwartet aufgehört ({0}). Bis zum Neustart wird nicht gefiltert.",
+                        "The network filter stopped unexpectedly ({0}). Nothing is filtered until it is restarted.", cause)))
+                    Failed?.Invoke();
+            }
+            catch (Exception e) { Log.Write("Unerwartetes Ende des Filters: " + e); }
+        });
+    }
+
+    /// <summary>Liefert den Windows-Fehler, mit dem der Empfang endete.</summary>
+    private int NetworkLoop()
     {
         var buffer = new byte[40 + 0xFFFF];
         var engine = _engine!;
+        var failures = new ReceiveFailures();
         fixed (byte* p = buffer)
         {
             while (!_stop)
@@ -590,10 +652,13 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 if (!WinDivert.Recv(_net, p, (uint)buffer.Length, &len, &addr))
                 {
                     var code = Marshal.GetLastWin32Error();
-                    if (_stop || code is 232 /*NO_DATA nach Shutdown*/ or 6 or 995) break;
-                    if (code != 122) Thread.Sleep(1); // 122: Paket größer als der Puffer, einfach weiter
+                    if (_stop || code is 232 /*NO_DATA nach Shutdown*/ or 6 or 995) return code;
+                    if (code == 122) continue; // Paket größer als der Puffer, einfach weiter
+                    if (failures.Lasting(Environment.TickCount64)) return code;
+                    Thread.Sleep(1);
                     continue;
                 }
+                failures.Clear();
                 // Verkehr am eigenen Rechner bleibt ungefiltert (nur relevant, falls der Ausweichfilter ohne „!loopback“ läuft).
                 if (addr.Loopback)
                 {
@@ -616,10 +681,12 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 else if (verdict == Verdict.Reject && reply != null) Inject(reply, meta with { Outbound = false, Raw = 0 });
             }
         }
+        return 0;
     }
 
     private void SocketLoop()
     {
+        var failures = new ReceiveFailures();
         while (!_stop)
         {
             uint len;
@@ -627,10 +694,18 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
             if (!WinDivert.Recv(_sock, null, 0, &len, &addr))
             {
                 var code = Marshal.GetLastWin32Error();
-                if (_stop || code is 232 or 6 or 995) break;
+                if (_stop) break;
+                if (code is 232 or 6 or 995 || failures.Lasting(Environment.TickCount64))
+                {
+                    // Ab jetzt altern die gemerkten Zuordnungen: Nur noch die Port-Tabellen gelten.
+                    Volatile.Write(ref _socketLag, long.MaxValue);
+                    Log.Write($"Socket-Ereignisse enden unerwartet (Fehler {code}) – Prozesse werden nur über die Port-Tabellen ermittelt");
+                    break;
+                }
                 Thread.Sleep(1);
                 continue;
             }
+            failures.Clear();
             Volatile.Write(ref _socketLag, Stopwatch.GetTimestamp() - addr.Timestamp);
             if (addr.Protocol is not (6 or 17) || addr.LocalPort == 0) continue;
             var tcp = addr.Protocol == 6;
@@ -881,33 +956,69 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
 
     public bool IsAlive(int pid) => Native.IsProcessAlive(pid);
 
-    public void Stop()
+    public void Stop() => Stop(null, null);
+
+    /// <summary>Anhalten und alles freigeben. Nach einem unerwarteten Ende (<paramref name="failure"/>) nur, wenn noch derselbe Lauf aktiv ist.
+    /// Liefert true, wenn der Filter lief.</summary>
+    private bool Stop(int? run, string? failure)
     {
-        if (!Running) return;
-        _stop = true;
-        NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
-        _dnsTimer?.Dispose();
-        _dnsTimer = null;
-        _engine?.ReleaseAll();
-        foreach (var h in new[] { _net, _sock, _meter })
+        lock (_lifecycle)
         {
-            if (h == WinDivert.Invalid) continue;
-            WinDivert.Shutdown(h, 3);
+            if (!Running || (run is { } r && r != _run)) return false;
+            _stop = true;
+            try
+            {
+                NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+                _dnsTimer?.Dispose();
+                _dnsTimer = null;
+                _engine?.ReleaseAll();
+                foreach (var h in new[] { _net, _sock, _meter })
+                {
+                    if (h == WinDivert.Invalid) continue;
+                    WinDivert.Shutdown(h, 3);
+                }
+                _netThread?.Join(2000);
+                _sockThread?.Join(2000);
+                // Erst alle Threads beenden, dann die Handles schließen: der Zähl-Thread speist über _net RSTs ein (ResetIfMarked) und
+                // dürfte nie ein schon geschlossenes Handle verwenden.
+                _meterThread?.Join(2000);
+                _commitThread?.Join(1500);
+                ClearResets();
+            }
+            catch (Exception e) { Log.Write("Filter anhalten: " + e); } // die Handles müssen trotzdem zu, sonst hinge das Netz
+            CloseHandles();
+            Running = false;
+            Error = failure;
+            Log.Write(failure ?? "Netzwerkfilter angehalten");
+            return true;
         }
-        _netThread?.Join(2000);
-        _sockThread?.Join(2000);
-        // Erst alle Threads beenden, dann die Handles schließen: der Zähl-Thread speist über _net RSTs ein (ResetIfMarked) und
-        // dürfte nie ein schon geschlossenes Handle verwenden.
-        _meterThread?.Join(2000);
-        _commitThread?.Join(1500);
-        ClearResets();
+    }
+
+    private void CloseHandles()
+    {
         var (net, sock, meter) = (_net, _sock, _meter);
         _net = _sock = _meter = WinDivert.Invalid;
         foreach (var h in new[] { net, sock, meter })
             if (h != WinDivert.Invalid) WinDivert.Close(h);
-        Running = false;
-        Log.Write("Netzwerkfilter angehalten");
     }
 
     public void Dispose() => Stop();
+}
+
+/// <summary>Unterscheidet einzelne Empfangsfehler von einem Treiber, der nichts mehr liefert: Fehler, die fünf Sekunden lang dicht aufeinander
+/// folgen. Ein Fehler, vor dem der Empfang eine Weile gewartet hat, zählt neu.</summary>
+internal struct ReceiveFailures
+{
+    private long _first, _last;
+    private bool _any;
+
+    public bool Lasting(long now)
+    {
+        if (!_any || now - _last > 1000) _first = now;
+        _any = true;
+        _last = now;
+        return now - _first > 5000;
+    }
+
+    public void Clear() => _any = false;
 }

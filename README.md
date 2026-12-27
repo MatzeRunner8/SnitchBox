@@ -62,7 +62,8 @@ The filter only works while SnitchBox is running; when the program exits, traffi
 ## Building and placement
 
 - Windows: `powershell -ExecutionPolicy Bypass -File build-windows.ps1` · Mac: `./build-windows.sh` (also redraws the icon).
-  Both increment BUILD_NUMBER and run the core tests first (`dotnet run --project tests/SnitchBox.Tests`).
+  Both increment BUILD_NUMBER and run the core tests first (`dotnet run --project tests/SnitchBox.Tests`), on Windows also those of the user
+  interface (`dotnet run --project tests/SnitchBox.UiTests`: real windows on a hidden desktop, without the driver and with their own data folder).
 - `dist/SnitchBox.exe` – a single file, requires the “.NET Desktop Runtime” 10 or later (if it is missing, Windows offers the download). Recommended.
   Together with `dist/SnitchBoxStart.exe`, the native starter (built with the C++ compiler of Visual Studio, workload “Desktop development with C++”).
 - `dist/SnitchBox-Standalone/` – runs without a .NET installation; the WPF libraries sit next to the .exe.
@@ -76,7 +77,8 @@ administrator rights. It
 - downloads the .NET Desktop Runtime 10 from Microsoft if needed (`aka.ms/dotnet/10.0/…`, latest patch) and installs it silently – only if
   the file carries a valid Microsoft signature; without internet access it offers the download page,
 - optionally creates shortcuts in the Start menu and on the desktop, sets up autostart and starts SnitchBox,
-- closes a running SnitchBox for the update and starts it again afterwards,
+- for an update, downloads and writes everything new while SnitchBox keeps filtering, then closes it only for the swap and starts it again; if a
+  step fails, the previous state applies again, and the message says whether SnitchBox is running,
 - registers itself under “Apps”; from there (or with the “Uninstall” button) SnitchBox is removed again, optionally including its rules.
 
 Unattended (e.g. software distribution): `SnitchBox-Setup.exe /quiet` installs with a Start menu shortcut and autostart,
@@ -103,6 +105,8 @@ SnitchBox makes sure of this at every start: foreign entries (created by other p
 links are removed. If the folder cannot be secured (e.g. because another program keeps files in it open),
 SnitchBox does not start and names the affected entry.
 Going back to Build 12: Build 13 converts the factory rules into a form Build 12 cannot read; the previous state is kept in `config.json.vor-werksregeln-2`.
+Going back to Build 51 or older: these do not know exceptions that another rule steps back behind (see below). Both rules count the same there, so
+usually the denial applies again – also after updating once more, until you save the exception again.
 
 ## Behavior worth knowing
 
@@ -118,6 +122,10 @@ Going back to Build 12: Build 13 converts the factory rules into a form Build 12
 - Blocklists also block programs that are allowed “any connection”. Only allow rules with high priority
   or for exactly this host, domain or address take precedence; the reason in the Network Monitor then names the overridden list
   (“… – overrides blocklist …”).
+- Your own rule for exactly the same connections takes precedence over that of a rule package (“Block Windows telemetry”) as long as it applies; if
+  it expires or you switch it off, the package applies again. In the same way, “allow for ten minutes” suspends your own permanent denial only for
+  that time. If you later make such an exception narrower or wider, it applies wherever it matches, and the older rule everywhere else. When a timed
+  rule ends, SnitchBox closes existing TCP connections that are denied from then on.
 - Entries from hosts files (and “denied-remote-hosts” in .lsrules) block exactly that host name, domains (domain lists, `||domain^`,
   “denied-remote-domains”) also all subdomains – as in Little Snitch. If a tracker disguises itself as a subdomain of the site (DNS alias,
   CNAME to a listed domain), the list blocks it as well (“… – via alias …”); your own rules ignore aliases.

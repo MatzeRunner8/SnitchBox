@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using SnitchBox.Core;
+using static TestPackets;
 
 var failed = 0;
 var count = 0;
@@ -26,39 +27,6 @@ Check(PortSet.TryParse("80, 443, 8000-8100", out var ps) && ps.Contains(443) && 
 Check(PortSet.TryParse("", out var pa) && pa.Any && pa.Contains(1) && !PortSet.TryParse("abc", out _), "Ports leer/ungültig");
 
 // ---- Pakete
-byte[] V4(byte proto, string src, string dst, byte[] l4)
-{
-    var p = new byte[20 + l4.Length];
-    p[0] = 0x45; BinaryPrimitives.WriteUInt16BigEndian(p.AsSpan(2), (ushort)p.Length); p[8] = 64; p[9] = proto;
-    IPAddress.Parse(src).GetAddressBytes().CopyTo(p, 12); IPAddress.Parse(dst).GetAddressBytes().CopyTo(p, 16);
-    BinaryPrimitives.WriteUInt16BigEndian(p.AsSpan(10), Packet.Checksum(p.AsSpan(0, 20)));
-    l4.CopyTo(p, 20);
-    return p;
-}
-byte[] V6(byte proto, string src, string dst, byte[] l4)
-{
-    var p = new byte[40 + l4.Length];
-    p[0] = 0x60; BinaryPrimitives.WriteUInt16BigEndian(p.AsSpan(4), (ushort)l4.Length); p[6] = proto; p[7] = 64;
-    IPAddress.Parse(src).GetAddressBytes().CopyTo(p, 8); IPAddress.Parse(dst).GetAddressBytes().CopyTo(p, 24);
-    l4.CopyTo(p, 40);
-    return p;
-}
-byte[] TcpSyn(ushort sport, ushort dport, uint seq, byte flags = 0x02)
-{
-    var t = new byte[20];
-    BinaryPrimitives.WriteUInt16BigEndian(t, sport); BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(2), dport);
-    BinaryPrimitives.WriteUInt32BigEndian(t.AsSpan(4), seq); t[12] = 0x50; t[13] = flags;
-    return t;
-}
-byte[] UdpSeg(ushort sport, ushort dport, byte[] payload)
-{
-    var u = new byte[8 + payload.Length];
-    BinaryPrimitives.WriteUInt16BigEndian(u, sport); BinaryPrimitives.WriteUInt16BigEndian(u.AsSpan(2), dport);
-    BinaryPrimitives.WriteUInt16BigEndian(u.AsSpan(4), (ushort)u.Length);
-    payload.CopyTo(u, 8);
-    return u;
-}
-
 // Bekanntes Beispiel für die IPv4-Kopfprüfsumme (Wikipedia): Ergebnis 0xB861.
 var hdr = Convert.FromHexString("45000073000040004011" + "0000" + "c0a80001c0a800c7");
 Check(Packet.Checksum(hdr) == 0xB861, "IPv4-Prüfsumme");
@@ -97,24 +65,6 @@ tr = ts.Snapshot();
 Check(tr.Count == 2 && tr.Single(t => t.ProcessPath.EndsWith("a.exe")) is { Down: 1500, RateDown: 0 } && tr.Single(t => t.ProcessPath.EndsWith("b.exe")).RateUp == 20, "Raten fallen auf 0, Summen bleiben");
 
 // ---- DNS
-byte[] Name(string n) { var l = new List<byte>(); foreach (var part in n.Split('.')) { l.Add((byte)part.Length); l.AddRange(System.Text.Encoding.ASCII.GetBytes(part)); } l.Add(0); return l.ToArray(); }
-byte[] DnsAnswer(string q, params (ushort Type, byte[] Data)[] answers)
-{
-    var m = new List<byte> { 0x12, 0x34, 0x81, 0x80, 0, 1, 0, (byte)answers.Length, 0, 0, 0, 0 };
-    m.AddRange(Name(q)); m.AddRange([0, 1, 0, 1]);
-    foreach (var (type, data) in answers)
-    {
-        m.AddRange([0xC0, 0x0C, (byte)(type >> 8), (byte)type, 0, 1, 0, 0, 0, 60, (byte)(data.Length >> 8), (byte)data.Length]);
-        m.AddRange(data);
-    }
-    return m.ToArray();
-}
-byte[] DnsQuery(string q)
-{
-    var m = new List<byte> { 0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0 };
-    m.AddRange(Name(q)); m.AddRange([0, 1, 0, 1]);
-    return m.ToArray();
-}
 var dns = DnsAnswer("www.Example.com", (5, Name("cdn.example.net")), (1, [93, 184, 216, 34]), (28, IPAddress.Parse("2606:2800:220:1::1").GetAddressBytes()));
 var addrs = new List<IpKey>();
 Check(DnsReader.TryParseResponse(dns, out var qn, addrs) && qn == "www.example.com" && addrs.Count == 2 && addrs[0].ToString() == "93.184.216.34", "DNS-Antwort lesen");
@@ -1885,6 +1835,10 @@ StorePackageTests.Run(Check);
     Check(!NetAdapters.IsVpn(6, "Intel(R) I211 Gigabit Network Connection", "Ethernet 2") && !NetAdapters.IsVpn(71, "Intel(R) Wireless-AC 9260 160MHz", "WLAN")
           && !NetAdapters.IsVpn(6, "Hyper-V Virtual Ethernet Adapter", "vEthernet (Default Switch)"), "echte Adapter und Hyper-V-Switch sind kein VPN");
 }
+
+// ---- Prüfbericht zu Build 51: je Befund ein Abschnitt (ReportTests*.cs)
+ReportTests.Run(Check);
+InstallerTests.Run(Check);
 
 try { Directory.Delete(Paths.Override!, true); } catch { }
 Console.WriteLine(failed == 0 ? $"Alle {count} Prüfungen bestanden." : $"{failed} von {count} Prüfungen fehlgeschlagen.");

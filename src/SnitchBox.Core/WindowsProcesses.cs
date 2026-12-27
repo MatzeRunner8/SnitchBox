@@ -128,10 +128,11 @@ public static class WindowsProcesses
         {
             var dir = processPath[..^name.Length];
             var inWindows = windowsDir.IsMatch(dir);
-            found = !inWindows && microsoftPackage?.IsMatch(dir) != true ? (false, default, null)
+            (bool, WinCategory, Func<string>?) none = (false, default, null);
+            found = !inWindows && microsoftPackage?.IsMatch(dir) != true ? none
                 : Catalog.TryGetValue(name, out var entry) ? (true, entry.Category, entry.Title)
                 : inWindows ? (true, WinCategory.System, null)
-                : (false, default, null);
+                : none;
             if (cache.Count >= 20_000) cache.Clear();
             cache[processPath] = found;
         }

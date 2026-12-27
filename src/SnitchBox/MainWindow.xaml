@@ -13,32 +13,47 @@
     <DockPanel Margin="14,10,14,14">
         <!-- Kopfzeile: Filter, Betriebsart, Profil, Zustand -->
         <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Margin="0,0,0,12">
-        <DockPanel LastChildFill="True">
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                <CheckBox x:Name="FilterSwitch" Content="{l:L de='Netzwerkfilter', en='Network Filter'}" VerticalAlignment="Center" Click="FilterSwitch_Click"/>
-                <TextBlock Text="{l:L de='Modus', en='Mode'}" VerticalAlignment="Center" Margin="22,0,8,0" Style="{StaticResource Dim}"/>
-                <ComboBox x:Name="ModeBox" Width="270" VerticalAlignment="Center" SelectionChanged="ModeBox_SelectionChanged">
-                    <!-- Orange fragt nach, Grün erlaubt alles, Rot verbietet alles. -->
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Orientation="Horizontal">
-                                <Ellipse Width="11" Height="11" Fill="{Binding Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="{Binding Title}" Foreground="{Binding Brush}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-                <TextBlock Text="{l:L de='Profil', en='Profile'}" VerticalAlignment="Center" Margin="22,0,8,0" Style="{StaticResource Dim}"/>
-                <ComboBox x:Name="ProfileBox" Width="170" VerticalAlignment="Center" SelectionChanged="ProfileBox_SelectionChanged"/>
-            </StackPanel>
-            <Border x:Name="StatusPill" Style="{StaticResource Badge}" HorizontalAlignment="Right" Padding="12,4,12,5" CornerRadius="13" Margin="16,0,0,0">
+        <!-- Wird es eng, schrumpfen Auswahlfelder und Zustand gemeinsam (Verhältnis 27:17:20) – sonst bliebe vom Zustand kaum etwas übrig. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="27*" MaxWidth="270"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="17*" MaxWidth="170"/>
+                <ColumnDefinition Width="20*"/>
+            </Grid.ColumnDefinitions>
+            <CheckBox x:Name="FilterSwitch" Content="{l:L de='Netzwerkfilter', en='Network Filter'}" VerticalAlignment="Center" Click="FilterSwitch_Click"/>
+            <TextBlock Grid.Column="1" Text="{l:L de='Modus', en='Mode'}" VerticalAlignment="Center" Margin="22,0,8,0" Style="{StaticResource Dim}"/>
+            <ComboBox x:Name="ModeBox" Grid.Column="2" VerticalAlignment="Center" SelectionChanged="ModeBox_SelectionChanged">
+                <!-- Orange fragt nach, Grün erlaubt alles, Rot verbietet alles. -->
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Ellipse Width="11" Height="11" Fill="{Binding Brush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding Title}" Foreground="{Binding Brush}" FontWeight="SemiBold" VerticalAlignment="Center" Style="{StaticResource CellText}"/>
+                        </DockPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Grid.Column="3" Text="{l:L de='Profil', en='Profile'}" VerticalAlignment="Center" Margin="22,0,8,0" Style="{StaticResource Dim}"/>
+            <ComboBox x:Name="ProfileBox" Grid.Column="4" VerticalAlignment="Center" SelectionChanged="ProfileBox_SelectionChanged">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" Style="{StaticResource CellText}"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Border x:Name="StatusPill" Grid.Column="5" Style="{StaticResource Badge}" HorizontalAlignment="Right" Padding="12,4,12,5" CornerRadius="13" Margin="16,0,0,0">
                 <TextBlock x:Name="StatusText" Style="{StaticResource BadgeText}" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
             </Border>
-        </DockPanel>
+        </Grid>
         </Border>
 
         <!-- Die vier Bereiche als Schaltflächen; die Reiter des TabControl selbst sind ausgeblendet. -->
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
+        <!-- Passt die Zeile nicht in ein schmales Fenster, wird sie als Ganzes etwas kleiner. -->
+        <Viewbox DockPanel.Dock="Top" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,12">
+        <StackPanel Orientation="Horizontal">
             <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="0" Checked="Nav_Checked" IsChecked="True">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource NavIcon}" Text="&#xE8FD;"/>
@@ -63,7 +78,7 @@
                     <TextBlock Text="{l:L de='Einstellungen', en='Settings'}" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
-            <!-- Ko-fi, immer sichtbar (in dieser Zeile ist auch bei schmalem Fenster Platz): Das Bild ist eingebettet, nichts wird aus dem
+            <!-- Ko-fi, immer sichtbar: Das Bild ist eingebettet, nichts wird aus dem
                  Netz geladen; erst der Klick öffnet die Seite, im Browser mit den Rechten des Benutzers (DesktopShell). -->
             <Button Style="{StaticResource ImageButton}" Click="Kofi_Click" Margin="18,0,0,0" VerticalAlignment="Center"
                     AutomationProperties.Name="Buy me a coffee (Ko-fi)"
@@ -71,13 +86,14 @@
                 <Image Source="kofi.png" Height="30" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
             </Button>
         </StackPanel>
+        </Viewbox>
 
         <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" Padding="0" BorderThickness="0">
             <!-- Regeln -->
             <TabItem Visibility="Collapsed">
                 <DockPanel Margin="0,10,0,0">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <l:SplitPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal">
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Neue Regel …', en='New Rule…'}" Click="NewRule_Click"/>
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Bearbeiten …', en='Edit…'}" Click="EditRule_Click"/>
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Löschen', en='Delete'}" Click="DeleteRule_Click"/>
@@ -86,11 +102,11 @@
                             <Button Padding="12,5" Content="{l:L de='Importieren …', en='Import…'}" Click="ImportRules_Click" Margin="12,0,6,0"/>
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Exportieren …', en='Export…'}" Click="ExportRules_Click"/>
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <StackPanel Orientation="Horizontal">
                             <ComboBox x:Name="RuleFilterBox" Width="190" Margin="0,0,8,0" SelectionChanged="RuleFilter_Changed"/>
                             <TextBox x:Name="RuleSearchBox" Width="210" TextChanged="RuleFilter_Changed" ToolTip="{l:L de='Regeln durchsuchen', en='Search rules'}"/>
                         </StackPanel>
-                    </DockPanel>
+                    </l:SplitPanel>
                     <TextBlock x:Name="RulesInfo" DockPanel.Dock="Bottom" Margin="2,8,0,0" Style="{StaticResource Dim}"/>
                     <ListView x:Name="RulesList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionMode="Extended" MouseDoubleClick="RulesList_MouseDoubleClick" KeyDown="RulesList_KeyDown"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
@@ -98,15 +114,15 @@
                             <GroupStyle HeaderTemplate="{StaticResource GroupHeader}"/>
                         </ListView.GroupStyle>
                         <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="{l:L de='Aktiv', en='On'}" Width="60">
+                            <GridView ColumnHeaderTemplate="{StaticResource ColumnHeader}">
+                                <GridViewColumn Header="{l:L de='Aktiv', en='On'}" Width="76">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="0"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:L de='Aktion', en='Action'}" Width="130">
+                                <GridViewColumn Header="{l:L de='Aktion', en='Action'}" Width="114">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <Border Style="{StaticResource Badge}" Background="{Binding ActionBrush}">
@@ -118,22 +134,34 @@
                                 <GridViewColumn Header="{l:L de='Prozess', en='Process'}" Width="220">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <StackPanel Orientation="Horizontal" ToolTip="{Binding ProcessPath}">
+                                            <DockPanel ToolTip="{Binding ProcessTip}">
                                                 <Image Source="{Binding Icon}" Width="18" Height="18" Margin="0,0,7,0"/>
                                                 <TextBlock Text="{Binding ProcessName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                            </StackPanel>
+                                            </DockPanel>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                                 <GridViewColumn Header="{l:L de='Regel', en='Rule'}" Width="430">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding Description}" ToolTip="{Binding Notes}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Description}" ToolTip="{Binding DescriptionTip}" TextTrimming="CharacterEllipsis"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:L de='Gültigkeit', en='Lifetime'}" Width="150" DisplayMemberBinding="{Binding Lifetime}"/>
-                                <GridViewColumn Header="{l:L de='Profil', en='Profile'}" Width="110" DisplayMemberBinding="{Binding Profile}"/>
+                                <GridViewColumn Header="{l:L de='Gültigkeit', en='Lifetime'}" Width="170">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Lifetime}" Style="{StaticResource CellText}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="{l:L de='Profil', en='Profile'}" Width="110">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Profile}" Style="{StaticResource CellText}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
                             </GridView>
                         </ListView.View>
                     </ListView>
@@ -142,7 +170,8 @@
 
             <!-- Netzwerkmonitor -->
             <TabItem Visibility="Collapsed">
-                <Grid Margin="0,10,0,0">
+                <ScrollViewer x:Name="MonitorPage" VerticalScrollBarVisibility="Auto">
+                <Grid x:Name="MonitorContent" Margin="0,10,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -210,12 +239,7 @@
                         <ListView.View>
                             <!-- Breiten gemessen (Segoe UI 14, Zellrand 6+6, Kopfrand 12+12): Sie passen zusammen mit 160 px für die
                                  Gegenstelle in das Fenster in Standardgröße (1280). Ein zu langer Spaltenkopf endet mit „…“ und Tooltip. -->
-                            <GridView>
-                                <GridView.ColumnHeaderTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding}" ToolTip="{Binding}" TextTrimming="CharacterEllipsis"/>
-                                    </DataTemplate>
-                                </GridView.ColumnHeaderTemplate>
+                            <GridView ColumnHeaderTemplate="{StaticResource ColumnHeader}">
                                 <GridViewColumn Header="{l:L de='Zustand', en='State'}" Width="112">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
@@ -266,13 +290,13 @@
                     <Border x:Name="MonitorMapFrame" Grid.Row="1" Grid.Column="2" CornerRadius="8" BorderBrush="#40808080" BorderThickness="1" Padding="1" Visibility="Collapsed">
                         <Grid ClipToBounds="True">
                             <l:MapView x:Name="MonitorMap"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8">
+                            <StackPanel x:Name="MonitorMapTools" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8">
                                 <Button Width="32" Padding="0,3" Content="+" FontWeight="SemiBold" Click="MonitorMapZoomIn_Click" ToolTip="{l:L de='Vergrößern (Mausrad)', en='Zoom in (mouse wheel)'}"/>
                                 <Button Width="32" Padding="0,3" Margin="4,0,0,0" Content="−" FontWeight="SemiBold" Click="MonitorMapZoomOut_Click" ToolTip="{l:L de='Verkleinern', en='Zoom out'}"/>
                                 <Button Padding="10,3" Margin="8,0,0,0" Content="{l:L de='Ziele', en='Destinations'}" Click="MonitorMapFit_Click" ToolTip="{l:L de='Ausschnitt auf alle Ziele', en='Zoom to all destinations'}"/>
                                 <Button Padding="10,3" Margin="4,0,0,0" Content="{l:L de='Welt', en='World'}" Click="MonitorMapWorld_Click" ToolTip="{l:L de='Ganze Welt zeigen', en='Show the whole world'}"/>
                             </StackPanel>
-                            <Grid VerticalAlignment="Bottom" Margin="8">
+                            <Grid x:Name="MonitorMapFooter" VerticalAlignment="Bottom" Margin="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -287,47 +311,55 @@
                                     </TextBlock>
                                 </Border>
                             </Grid>
-                            <Border x:Name="MonitorMapEmpty" Style="{StaticResource Card}" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Padding="18,14"
-                                    Background="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="Collapsed">
+                            <!-- Eigener deckender Grund: Der Hintergrund des Fensters ist unter Windows 11 durchsichtig, die Karte schiene durch den Text. -->
+                            <ScrollViewer x:Name="MonitorMapEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                            <Border Style="{StaticResource Card}" Padding="18,14" Background="{DynamicResource ApplicationBackgroundBrush}">
                                 <StackPanel>
                                     <TextBlock TextWrapping="Wrap" Text="{l:L de='Für die Karte braucht SnitchBox die Ländertabelle von DB-IP (rund 9 MB, Lizenz CC BY 4.0). Die Zuordnung geschieht danach auf diesem PC.', en='For the map, SnitchBox needs the country table by DB-IP (about 9 MB, license CC BY 4.0). Countries are then looked up on this PC.'}"/>
                                     <Button HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,5" Click="MonitorMapDownload_Click" Content="{l:L de='Ländertabelle laden …', en='Download Country Table…'}"/>
                                 </StackPanel>
                             </Border>
+                            </ScrollViewer>
                         </Grid>
                     </Border>
-                    <!-- Rechts die Knöpfe zuerst; links füllt der Rest, das Suchfeld schrumpft bei schmalem Fenster (geringe Auflösung) statt zu überlappen. -->
+                    <!-- Links füllt der Rest: Das Suchfeld schrumpft bei schmalem Fenster (geringe Auflösung); reicht auch das nicht, stehen die Knöpfe darunter. -->
                     <DockPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,10,0,0" LastChildFill="True">
                         <TextBlock x:Name="MonitorHint" DockPanel.Dock="Bottom" Margin="0,8,0,0" Style="{StaticResource Dim}" TextWrapping="Wrap"/>
-                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                            <Button Padding="12,5" Margin="0,0,12,0" Content="{l:L de='Route verfolgen …', en='Trace Route…'}" Click="MonitorTrace_Click"
-                                    ToolTip="{l:L de='Den Weg zur gewählten Gegenstelle verfolgen (wie tracert) – ohne gewählte Verbindung alle Ziele des gewählten Programms; auf Wunsch auf einer Weltkarte', en='Trace the route to the selected remote (like tracert) – without a selected connection all destinations of the selected program; optionally on a world map'}"/>
-                            <Button Style="{StaticResource AllowButton}" Margin="0,0,6,0" Content="{l:L de='Erlauben …', en='Allow…'}" Click="MonitorAllow_Click" ToolTip="{l:L de='Regel anlegen, die die gewählte Verbindung erlaubt', en='Create a rule that allows the selected connection'}"/>
-                            <Button Style="{StaticResource DenyButton}" Margin="0,0,6,0" Content="{l:L de='Verbieten …', en='Deny…'}" Click="MonitorDeny_Click" ToolTip="{l:L de='Regel anlegen, die die gewählte Verbindung verbietet', en='Create a rule that denies the selected connection'}"/>
-                            <Button Padding="12,5" Content="{l:L de='Verlauf leeren', en='Clear History'}" Click="MonitorClear_Click" Margin="12,0,0,0"/>
-                        </StackPanel>
-                        <Grid Margin="0,0,14,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" MinWidth="110" MaxWidth="270"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid VerticalAlignment="Center">
-                                <TextBox x:Name="MonitorSearchBox" TextChanged="MonitorSearch_Changed" VerticalContentAlignment="Center"
-                                         ToolTip="{l:L de='Durchsucht Programme, Gegenstellen, Adressen, Ports, Länder und Zustand; mehrere Wörter müssen alle passen.', en='Searches programs, remotes, addresses, ports, countries and state; several words must all match.'}"/>
-                                <TextBlock x:Name="MonitorSearchHint" IsHitTestVisible="False" Margin="12,0,8,0" VerticalAlignment="Center" Opacity="0.5"
-                                           TextTrimming="CharacterEllipsis" Text="{l:L de='Suchen: Programm, Land, Port …', en='Search: program, country, port…'}"/>
+                        <l:SplitPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MinWidth="110" MaxWidth="270"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <l:FreeWidth VerticalAlignment="Center">
+                                <Grid>
+                                    <TextBox x:Name="MonitorSearchBox" TextChanged="MonitorSearch_Changed" VerticalContentAlignment="Center"
+                                             ToolTip="{l:L de='Durchsucht Programme, Gegenstellen, Adressen, Ports, Länder und Zustand; mehrere Wörter müssen alle passen.', en='Searches programs, remotes, addresses, ports, countries and state; several words must all match.'}"/>
+                                    <TextBlock x:Name="MonitorSearchHint" IsHitTestVisible="False" Margin="12,0,8,0" VerticalAlignment="Center" Opacity="0.5"
+                                               TextTrimming="CharacterEllipsis" Text="{l:L de='Suchen: Programm, Land, Port …', en='Search: program, country, port…'}"/>
+                                </Grid>
+                                </l:FreeWidth>
+                                <ToggleButton x:Name="MapToggle" Grid.Column="1" Margin="8,0,0,0" Padding="12,5" Click="MapToggle_Click" Content="{l:L de='Weltkarte', en='World Map'}"
+                                              VerticalAlignment="Center"
+                                              ToolTip="{l:L de='Die Gegenstellen auf einer Weltkarte statt in der Liste – live, je Land', en='The remotes on a world map instead of the list – live, per country'}"/>
                             </Grid>
-                            <ToggleButton x:Name="MapToggle" Grid.Column="1" Margin="8,0,0,0" Padding="12,5" Click="MapToggle_Click" Content="{l:L de='Weltkarte', en='World Map'}"
-                                          VerticalAlignment="Center"
-                                          ToolTip="{l:L de='Die Gegenstellen auf einer Weltkarte statt in der Liste – live, je Land', en='The remotes on a world map instead of the list – live, per country'}"/>
-                        </Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Padding="12,5" Margin="0,0,12,0" Content="{l:L de='Route verfolgen …', en='Trace Route…'}" Click="MonitorTrace_Click"
+                                        ToolTip="{l:L de='Den Weg zur gewählten Gegenstelle verfolgen (wie tracert) – ohne gewählte Verbindung alle Ziele des gewählten Programms; auf Wunsch auf einer Weltkarte', en='Trace the route to the selected remote (like tracert) – without a selected connection all destinations of the selected program; optionally on a world map'}"/>
+                                <Button Style="{StaticResource AllowButton}" Margin="0,0,6,0" Content="{l:L de='Erlauben …', en='Allow…'}" Click="MonitorAllow_Click" ToolTip="{l:L de='Regel anlegen, die die gewählte Verbindung erlaubt', en='Create a rule that allows the selected connection'}"/>
+                                <Button Style="{StaticResource DenyButton}" Margin="0,0,6,0" Content="{l:L de='Verbieten …', en='Deny…'}" Click="MonitorDeny_Click" ToolTip="{l:L de='Regel anlegen, die die gewählte Verbindung verbietet', en='Create a rule that denies the selected connection'}"/>
+                                <Button Padding="12,5" Content="{l:L de='Verlauf leeren', en='Clear History'}" Click="MonitorClear_Click" Margin="12,0,0,0"/>
+                            </StackPanel>
+                        </l:SplitPanel>
                     </DockPanel>
                 </Grid>
+                </ScrollViewer>
             </TabItem>
 
             <!-- Blocklisten -->
             <TabItem x:Name="BlocklistTab" Visibility="Collapsed">
-                <DockPanel Margin="0,10,0,0">
+                <ScrollViewer x:Name="BlocklistPage" VerticalScrollBarVisibility="Auto">
+                <DockPanel x:Name="BlocklistContent" Margin="0,10,0,0">
                     <!-- Regelpakete für Windows: sperren Programme und Dienste statt Hostnamen -->
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
                         <CheckBox x:Name="TelemetryBox" Click="Telemetry_Click" FontWeight="SemiBold" Content="{l:L de='Windows-Telemetrie sperren', en='Block Windows telemetry'}"/>
@@ -346,21 +378,35 @@
                         <ComboBox x:Name="BlocklistUrlBox" IsEditable="True" ToolTip="{l:L de='Adresse einer Liste (.lsrules, hosts-Datei oder eine Domain je Zeile) eingeben oder einen Vorschlag wählen', en='Enter the address of a list (.lsrules, hosts file or one domain per line) or pick a suggestion'}"/>
                     </DockPanel>
                     <TextBlock x:Name="BlocklistInfo" DockPanel.Dock="Bottom" Margin="2,8,0,0" Style="{StaticResource Dim}" TextWrapping="Wrap"
-                               Text="{l:L de='Eine Blockliste verbietet allen Programmen Verbindungen zu den aufgeführten Domains samt Subdomains (Einträge aus hosts-Dateien nur genau so), auch hinter DNS-Aliasen. Eigene Erlauben-Regeln für ein Programm gehen vor; der Netzwerkmonitor nennt das im Grund.', en='A blocklist denies all programs connections to the listed domains including subdomains (entries from hosts files only exactly), also behind DNS aliases. Your own allow rules for a program take precedence; the Network Monitor names that in the reason.'}"/>
+                               Text="{l:L de='Eine Blockliste verbietet allen Programmen ausgehende Verbindungen zu den aufgeführten Domains samt Subdomains (Einträge aus hosts-Dateien nur genau so), auch hinter DNS-Aliasen. Vorrang haben nur Erlauben-Regeln für genau diesen Host, diese Domain oder Adresse oder mit hoher Priorität. Einem Programm „jede Verbindung“ zu erlauben, reicht dafür nicht. Der Netzwerkmonitor nennt das im Grund.', en='A blocklist denies all programs outgoing connections to the listed domains including subdomains (entries from hosts files only exactly), also behind DNS aliases. Only allow rules for exactly this host, domain or address or with high priority take precedence. Allowing a program “any connection” is not enough. The Network Monitor names that in the reason.'}"/>
+                    <TextBlock x:Name="BlocklistStatus" DockPanel.Dock="Bottom" Margin="2,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                    <TextBlock x:Name="BlocklistHint" DockPanel.Dock="Bottom" Margin="2,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
                     <TextBlock x:Name="BlocklistWarning" DockPanel.Dock="Bottom" Margin="2,8,0,0" TextWrapping="Wrap" Foreground="#E0383E" Visibility="Collapsed"/>
-                    <ListView x:Name="BlocklistList" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView x:Name="BlocklistList" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MinHeight="150">
                         <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="{l:L de='Aktiv', en='On'}" Width="60">
+                            <GridView ColumnHeaderTemplate="{StaticResource ColumnHeader}">
+                                <GridViewColumn Header="{l:L de='Aktiv', en='On'}" Width="76">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="0"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:L de='Name', en='Name'}" Width="260" DisplayMemberBinding="{Binding Name}"/>
-                                <GridViewColumn Header="{l:L de='Einträge', en='Entries'}" Width="90" DisplayMemberBinding="{Binding Count}"/>
-                                <GridViewColumn Header="{l:L de='Stand', en='List Date'}" Width="110">
+                                <GridViewColumn Header="{l:L de='Name', en='Name'}" Width="290">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}" Style="{StaticResource CellText}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="{l:L de='Einträge', en='Entries'}" Width="90">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Count}" Tag="{Binding CountWarn}" Style="{StaticResource WarnIfTag}" ToolTip="{Binding CountTip}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="{l:L de='Stand', en='List Date'}" Width="124">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Source}" Tag="{Binding SourceOld}" Style="{StaticResource WarnIfTag}" ToolTip="{Binding SourceTip}"/>
@@ -374,12 +420,25 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="{l:L de='Aktualisiert', en='Updated'}" Width="140" DisplayMemberBinding="{Binding Updated}"/>
-                                <GridViewColumn Header="{l:L de='Adresse', en='Address'}" Width="400" DisplayMemberBinding="{Binding Url}"/>
+                                <GridViewColumn Header="{l:L de='Aktualisiert', en='Updated'}" Width="160">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Updated}" Tag="{Binding UpdateFailed}" Style="{StaticResource WarnIfTag}" ToolTip="{Binding UpdatedTip}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="{l:L de='Adresse', en='Address'}" Width="400">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Url}" Style="{StaticResource CellText}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
                             </GridView>
                         </ListView.View>
                     </ListView>
                 </DockPanel>
+                </ScrollViewer>
             </TabItem>
 
             <!-- Einstellungen -->
@@ -420,12 +479,12 @@
 
                         <TextBlock Style="{StaticResource Section}" Text="{l:L de='Netzwerkfilter', en='Network Filter'}"/>
                         <TextBlock x:Name="DriverText" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Filter neu starten', en='Restart Filter'}" Click="RestartFilter_Click"/>
-                            <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Protokoll öffnen', en='Open Log'}" Click="OpenLog_Click"/>
-                            <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Werksregeln wiederherstellen', en='Restore Factory Rules'}" Click="RestoreFactory_Click"/>
-                            <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Über SnitchBox', en='About SnitchBox'}" Click="About_Click"/>
-                        </StackPanel>
+                        <WrapPanel>
+                            <Button Padding="12,5" Margin="0,0,6,6" Content="{l:L de='Filter neu starten', en='Restart Filter'}" Click="RestartFilter_Click"/>
+                            <Button Padding="12,5" Margin="0,0,6,6" Content="{l:L de='Protokoll öffnen', en='Open Log'}" Click="OpenLog_Click"/>
+                            <Button Padding="12,5" Margin="0,0,6,6" Content="{l:L de='Werksregeln wiederherstellen', en='Restore Factory Rules'}" Click="RestoreFactory_Click"/>
+                            <Button Padding="12,5" Margin="0,0,6,6" Content="{l:L de='Über SnitchBox', en='About SnitchBox'}" Click="About_Click"/>
+                        </WrapPanel>
                         <TextBlock TextWrapping="Wrap" Style="{StaticResource Dim}" Margin="0,14,0,0"
                                    Text="{l:L de='Der Filter wirkt, solange SnitchBox läuft; nach dem Beenden läuft der Verkehr ungefiltert. Überwacht werden TCP und UDP. Hostnamen stammen aus den DNS-Antworten des Rechners – nutzt ein Programm verschlüsseltes DNS (DoH), zeigt SnitchBox die IP-Adresse.', en='The filter is active while SnitchBox runs; after quitting, traffic is unfiltered. TCP and UDP are monitored. Hostnames come from the DNS answers of this PC – if a program uses encrypted DNS (DoH), SnitchBox shows the IP address.'}"/>
                     </StackPanel>

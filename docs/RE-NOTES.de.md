@@ -786,6 +786,64 @@ umgesetzt „Paket 1 + VPN-Fix“).
   verbundenem VPN (Fenster und Infobereich) fragt SnitchBox nach: der Tunnel wird mitgesperrt.
 - 27 neue Kern-Tests (521 insgesamt), 33 neue Texte in allen 12 Sprachen.
 
+## Build 52 – Fehlerbehebung nach einem unabhängigen Prüfbericht
+Auftrag des Nutzers: 16 Befunde und 7 Verbesserungen aus einem Prüfbericht zu Build 51 nachvollziehen, beheben und prüfen. Je Befund Ursache,
+Korrektur, Tests und Grenzen: docs/PRUEFBERICHT-FEHLERBEHEBUNG.md.
+- **Konfiguration (01):** Store.Load unterscheidet „keine Datei“, „gerade nicht lesbar“ und „beschädigt“. Gesperrt: rund drei Sekunden lang neu
+  versuchen, dann ConfigUnavailableException – SnitchBox fragt „Erneut versuchen?“ und startet nie mit Werkseinstellungen über den eigenen
+  Regeln. Beschädigt: erst eine Sicherung (config.json.defekt-…), dann der brauchbare Rest, jede Einstellung für sich; eine Regel mit
+  unbrauchbaren Angaben kommt ausgeschaltet zurück, nie weiter gefasst. Fehlende oder beschädigte Werksregeln und Profile, an denen noch Regeln
+  hängen, entstehen wieder. Store.LoadProblem sagt es dem Nutzer. Ein gescheitertes Speichern holt FirewallEngine.SavePending alle paar Sekunden nach.
+- **Regelpakete und Ausnahmen (02):** Aufräumen und Paketschalter lassen eigene Regeln stehen. `Rule.YieldsTo` nennt die Regeln, hinter die eine
+  andere zurücktritt: RuleSet.Evaluate übergeht sie überall, wo eine der genannten gilt. So bleibt eine Paketregel eingeschaltet, während eine
+  eigene Ausnahme gilt, und wirkt wieder, sobald die Ausnahme abläuft, abgeschaltet oder gelöscht ist. Genauso weicht eine eigene dauerhafte
+  Regel einer befristeten mit der Gegen-Aktion nur für deren Dauer (Build 51 löschte sie). Mehrere Entscheidungen übereinander gelten jede bis zu
+  ihrem Ende; wird eine Ausnahme aufgehoben, gilt die ältere Regel sofort wieder ganz. Enger oder weiter gefasst bleibt eine Ausnahme eine, solange
+  beide noch dieselbe Verbindung treffen können (RuleCleanup.MayOverlap). Zusammenfassen und Aufräumen lassen Ausnahmen stehen. Eine geänderte
+  Paketregel wird zur eigenen. Alles beim Sichern steht in RuleCleanup.Place. Build 51 und älter kennen das Feld nicht: Nach einer Rückkehr
+  dorthin zählen beide Regeln gleich, meist gilt also wieder das Verbot, auch nach erneuter Aktualisierung.
+- **Zusammenfassen (03):** RuleSet.Suspended prüft jeden Namen für sich, damit eine gemeinsame Regel genau wie die einzelnen entscheidet. Hat eine
+  Adresse mehrere Namen und sind sie alle verboten, gilt jetzt das Verbot – vorher setzten sich zwei solche Verbote gegenseitig aus.
+  RuleCleanup.MakesRedundant lässt außerdem stehen, was allein eine Blockliste fernhält oder eine Ausnahme ist.
+- **Befristete Regeln (04):** Decision.Until begrenzt gemerkte Urteile (Flow.Deadline); FirewallEngine.ExpireRules läuft alle paar Sekunden
+  auch ohne Netzverkehr und trennt bestehende Verbindungen, für die danach ein Verbot gilt (RuleSet.AsOf wertet „vorher“ mit der Uhrzeit vor dem
+  Ablauf aus). Greift danach gar keine Regel, bleiben sie offen wie beim Löschen einer Regel; erst neue Versuche folgen der Betriebsart.
+- **Blocklisten (05–07, V3, V4):** Dokumente ohne Einträge (auch reine Regelgruppen) sind ein Fehler; Zusatzregeln werden gemeldet. Erst die
+  Datei, dann der Speicher; jeder Fehler lässt den alten Stand gelten und steht an der Liste. RuleSet hält die Mengen, mit denen er entstand –
+  so erkennt der Vergleich, was erst die neue Fassung sperrt. Herunterladen mit Frist (5 Minuten) und Obergrenze in Bytes (LimitedStream).
+  Blocklist.Format kennzeichnet Listen aus Build 50 oder älter (Hosts und Domains gemischt): Abos lädt die tägliche Aktualisierung neu, bei
+  importierten Dateien steht ein Hinweis.
+- **.lsrules (08):** eigene Schlüssel `snitchbox-profile`, `snitchbox-expires` (ISO 8601 mit Zeitzone) und `snitchbox-preset` neben
+  `snitchbox-service`; eine Ausnahme trägt `snitchbox-id`, und was hinter sie zurücktritt, nennt sie in `snitchbox-yields`. Andere Programme
+  überlesen das. Der Export nimmt genau die Auswahl (auch eine Regel), lässt „bis zum Beenden/Neustart“ aus und nennt vorher beides. Beim Import
+  entstehen fehlende Profile, Doppeltes und Abgelaufenes wird gezählt statt angelegt. Ein Regelpaket gilt nur als Ganzes: Einzelne Regeln daraus
+  werden zu eigenen; eine eigene Regel und eine gleiche des Pakets stehen nebeneinander.
+- **DNS-Aliase (09):** HostCache führt sie je Name; mit dem Namen verschwinden sie.
+- **Netzwerkmonitor und Verlauf (10, 11, 14, 15):** Eine Zeile zeigt die zuletzt beobachtete Adresse. „Nur bis zum Beenden“ rechnet heraus, was
+  aus früheren Sitzungen geladen war (ConnectionLog.DropRestored). Versuche zählen bei der Aufnahme, nicht noch einmal bei der Antwort; eine Zeile
+  wartet, solange eine ihrer Nachfragen offen ist. Treffer der Blocklisten zählen je Versuch und werden alle fünf Minuten, beim Beenden und beim
+  Abmelden gesichert (SaveStatistics).
+- **Nachfragen (12, 13):** Die App hört zu, bevor der Filter anläuft (App.Connect); eine Antwort auf eine erledigte Nachfrage ändert nichts.
+- **Anzeigeoptionen (16):** SaveUiSetting und ChangeSettings speichern ohne neuen Regelsatz, solange sich kein Urteil ändert.
+- **Setup (V1, installer/SafeInstall.cs):** erst Laufzeit und neue Dateien, während SnitchBox filtert, dann beenden, umbenennen, einrichten, starten.
+  Scheitert etwas vor dem Austausch, läuft SnitchBox einfach weiter; scheitert der Austausch, kommen die alten Dateien zurück, und SnitchBox startet
+  wieder. Nur wenn der Download der Laufzeit scheitert (SnitchBox kann ihn selbst aufhalten), wird es dafür beendet und der Download einmal wiederholt
+  – nicht als SYSTEM, weil es sich danach nicht wieder starten ließe. Die Meldung nennt immer Ursache und Zustand. Beendet wird über das Ereignis
+  `Global\SnitchBox.Quit` (auslösen dürfen es nur Administratoren und SYSTEM); ältere Builds kennen es nicht und werden wie bisher beendet. Gestartet
+  wird nur, was im Programmordner liegt. Entfernen geht auch, wenn SnitchBox hängt; die Meldung nennt dann den nötigen Neustart. Was Windows erst
+  dabei löschen kann, bekommt vorher einen anderen Namen (FileSwap.SetAside): Vorgemerkt ist nur der Pfad, sonst träfe es eine inzwischen neu
+  installierte Datei.
+- **Filterstatus (V2):** FilterService.Watch bemerkt ein vorzeitiges Ende der Empfangsschleife, schließt die Treiber-Handles sofort (sonst hinge das
+  Netz), meldet Failed, und die App bietet den Neustart an. ReceiveFailures unterscheidet einzelne Fehler von einem Treiber, der nichts mehr
+  liefert (fünf Sekunden lang Fehler auf Fehler).
+- **Kleine Fenster (V5):** Blocklisten, Regelliste, Netzwerkmonitor und Einstellungen passen auch in 753 × 397 (1024 × 768 bei 125 %): Spalten
+  schrumpfen bis zu einer Mindestbreite, darunter rollt die Liste waagerecht; SplitPanel stellt Knopfleisten bei Platzmangel untereinander.
+- **Hilfetext und Compilerwarnungen (V6, V7):** Der Text zu den Blocklisten nennt den wirklichen Vorrang; Core, App, Tests und Setup übersetzen
+  ohne Warnung.
+- **Tests:** 1055 Kern-Tests (bisher 521; neu: tests/SnitchBox.Tests/ReportTests*.cs je Befund, InstallerTests.cs mit einem Fehler an jeder Stelle
+  der Installation) und 650 Prüfungen der Oberfläche (tests/SnitchBox.UiTests: echte Fenster auf einem unsichtbaren Desktop, ohne Treiber und mit
+  eigenem Datenordner; 12 Sprachen, hell und dunkel, vier Fenstergrößen). build-windows.ps1 führt beide aus. 41 neue Texte in allen Sprachen.
+
 ## Offen
 - SNI-Auswertung bei DoH; DoH/DoT-Server erkennen (verschlüsseltes DNS umgeht Hostnamen und Blocklisten).
 - Namen aus dem TLS-Handshake (SNI) als Auswahl unter den DNS-Namen einer Adresse, damit gemeinsame Adressen eindeutig werden (Build 47).

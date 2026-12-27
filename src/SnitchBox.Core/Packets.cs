@@ -341,18 +341,20 @@ public static class DnsReader
     }
 }
 
-/// <summary>Gedächtnis „Adresse → Namen“ aus beobachteten DNS-Antworten.</summary>
+/// <summary>Gedächtnis „Adresse → Namen“ aus beobachteten DNS-Antworten. Zu jedem Namen stehen die Ziele seiner DNS-Aliase (CNAME), wie sie die
+/// letzte Antwort nannte: Mit dem Namen gehen auch sie – sonst sperrte eine Blockliste noch über einen Alias, den kein gemerkter Name mehr hat.</summary>
 public sealed class HostCache
 {
+    public const int MaxNames = 6, MaxAliases = 8;
     private const int Max = 30000;
-    private readonly Dictionary<IpKey, List<string>> _names = [];
-    // Ziele von DNS-Aliasen je Adresse – getrennt von den Namen: die zeigt der Netzwerkmonitor und prüfen die Regeln, Aliase nur die Blocklisten.
-    private readonly Dictionary<IpKey, List<string>> _aliases = [];
+    private readonly record struct Entry(string Name, string[] Aliases);
+    private readonly Dictionary<IpKey, List<Entry>> _names = [];
     private readonly Queue<IpKey> _order = new();
     private readonly object _gate = new();
 
     public void Add(string name, IEnumerable<IpKey> addresses, IReadOnlyList<string>? aliases = null)
     {
+        var entry = new Entry(name, aliases is { Count: > 0 } ? aliases.Take(MaxAliases).ToArray() : []);
         lock (_gate)
         {
             foreach (var a in addresses)
@@ -361,35 +363,25 @@ public sealed class HostCache
                 {
                     _names[a] = list = [];
                     _order.Enqueue(a);
-                    if (_order.Count > Max)
-                    {
-                        var old = _order.Dequeue();
-                        _names.Remove(old);
-                        _aliases.Remove(old);
-                    }
+                    if (_order.Count > Max) _names.Remove(_order.Dequeue());
                 }
-                Front(list, name, 6);
-                if (aliases is not { Count: > 0 }) continue;
-                if (!_aliases.TryGetValue(a, out var al)) _aliases[a] = al = [];
-                foreach (var alias in aliases) Front(al, alias, 8);
+                list.RemoveAll(e => e.Name == name);
+                list.Insert(0, entry);
+                if (list.Count > MaxNames) list.RemoveAt(list.Count - 1);
             }
         }
     }
 
-    private static void Front(List<string> list, string name, int max)
-    {
-        list.Remove(name);
-        list.Insert(0, name);
-        if (list.Count > max) list.RemoveAt(list.Count - 1);
-    }
-
+    /// <summary>Namen der Adresse, der neueste zuerst.</summary>
     public IReadOnlyList<string> Lookup(IpKey address)
     {
-        lock (_gate) return _names.TryGetValue(address, out var l) ? l.ToArray() : [];
+        lock (_gate) return _names.TryGetValue(address, out var l) ? l.Select(e => e.Name).ToArray() : [];
     }
 
+    /// <summary>Alias-Ziele aller gemerkten Namen der Adresse – getrennt von den Namen: Die zeigt der Netzwerkmonitor und prüfen die Regeln,
+    /// Aliase nur die Blocklisten.</summary>
     public IReadOnlyList<string> LookupAliases(IpKey address)
     {
-        lock (_gate) return _aliases.TryGetValue(address, out var l) ? l.ToArray() : [];
+        lock (_gate) return _names.TryGetValue(address, out var l) ? l.SelectMany(e => e.Aliases).Distinct().ToArray() : [];
     }
 }

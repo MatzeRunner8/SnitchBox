@@ -141,8 +141,16 @@
     <Style x:Key="Dim" TargetType="TextBlock">
         <Setter Property="Opacity" Value="0.65"/>
     </Style>
+    <!-- Zelle und Spaltenkopf einer Liste: Was nicht hineinpasst, endet mit „…“ und steht im Tooltip. -->
+    <Style x:Key="CellText" TargetType="TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+    </Style>
+    <DataTemplate x:Key="ColumnHeader">
+        <TextBlock Text="{Binding}" Style="{StaticResource CellText}"/>
+    </DataTemplate>
     <!-- Rot, wenn Tag wahr ist (veraltete Blockliste, Liste sperrt Windows Update) – sonst die Textfarbe des Designs. -->
-    <Style x:Key="WarnIfTag" TargetType="TextBlock">
+    <Style x:Key="WarnIfTag" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
         <Style.Triggers>
             <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
                 <Setter Property="Foreground" Value="#E0383E"/>

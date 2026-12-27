@@ -25,6 +25,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SnitchBox.Core/SnitchBox.Core.csproj" />
+    <InternalsVisibleTo Include="SnitchBox.UiTests" />
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <!-- Offizieller Ko-fi-Knopf (storage.ko-fi.com/cdn/kofi6.png, 580×146), eingebettet: die Einstellungen laden nichts aus dem Netz. -->
     <Resource Include="kofi.png" />

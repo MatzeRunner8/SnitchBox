@@ -209,18 +209,20 @@ internal sealed class NetworkProfileWatcher : IDisposable
     private void Apply(IReadOnlyList<ConnectedNetwork> connected, int generation, bool placeGone)
     {
         string? log = null;
-        _engine.Mutate(s =>
+        // Nur ein Profilwechsel ändert Entscheidungen; das bloße Merken der Netze lässt „einmal“ Erlaubtes in Ruhe.
+        _engine.ChangeSettings(s =>
         {
             // Unter der Sperre noch einmal: Ein neuerer Lauf kann inzwischen alles erledigt haben.
-            lock (_gate) if (generation != _generation) return;
-            if (NetworkProfiles.Observe(connected, s.Settings, placeGone) is not { } seen) return;
-            s.Settings.NetworkPlace = seen.Place;
-            s.Settings.NetworkExtras = seen.Extras;
-            if (!seen.Changed) return;
-            var (change, profile, network) = NetworkProfiles.Choose(connected, s.Settings);
-            if (!change || s.Settings.ActiveProfile == profile) return;
-            s.Settings.ActiveProfile = profile;
+            lock (_gate) if (generation != _generation) return false;
+            if (NetworkProfiles.Observe(connected, s, placeGone) is not { } seen) return false;
+            s.NetworkPlace = seen.Place;
+            s.NetworkExtras = seen.Extras;
+            if (!seen.Changed) return false;
+            var (change, profile, network) = NetworkProfiles.Choose(connected, s);
+            if (!change || s.ActiveProfile == profile) return false;
+            s.ActiveProfile = profile;
             log = $"Profil je Netzwerk: „{profile ?? "Kein Profil"}“ für Netzwerk „{network}“";
+            return true;
         });
         if (log != null) Log.Write(log);
     }

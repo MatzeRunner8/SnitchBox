@@ -145,7 +145,7 @@ def main():
         # Nur die Texte des Installers je Sprache (hält SnitchBox-Setup.exe klein): --installer-subset <Zielordner>
         out = sys.argv[sys.argv.index("--installer-subset") + 1]
         os.makedirs(out, exist_ok=True)
-        keys = [en for en in entries if "installer/Setup.cs" in origins[en]]
+        keys = [en for en in entries if any(o.startswith("installer/") for o in origins[en])]
         for name in sorted(os.listdir(LANG_DIR)):
             if re.fullmatch(r"[a-z]{2}\.json", name):
                 table = json.load(open(os.path.join(LANG_DIR, name), encoding="utf-8-sig"))

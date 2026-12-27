@@ -91,11 +91,11 @@
             <TextBlock x:Name="HintText" Style="{StaticResource Dim}" TextWrapping="Wrap"/>
             <TextBlock x:Name="CreditText" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Margin="0,4,0,0" Style="{StaticResource Dim}" Visibility="Collapsed">
                 <Run x:Name="CountryStand"/>
-                <Hyperlink Click="UpdateCountries_Click"><Run Text="{l:L de='aktualisieren', en='update'}"/></Hyperlink>
+                <Hyperlink Click="UpdateCountries_Click" Foreground="{Binding Foreground, ElementName=CreditText}"><Run Text="{l:L de='aktualisieren', en='update'}"/></Hyperlink>
                 <Run Text=" · "/>
-                <Hyperlink Click="DbIp_Click"><Run Text="IP Geolocation by DB-IP"/></Hyperlink>
+                <Hyperlink Click="DbIp_Click" Foreground="{Binding Foreground, ElementName=CreditText}"><Run Text="IP Geolocation by DB-IP"/></Hyperlink>
                 <Run Text=" · "/>
-                <Hyperlink Click="NaturalEarth_Click"><Run Text="{l:L de='Karte: Natural Earth', en='Map: Natural Earth'}"/></Hyperlink>
+                <Hyperlink Click="NaturalEarth_Click" Foreground="{Binding Foreground, ElementName=CreditText}"><Run Text="{l:L de='Karte: Natural Earth', en='Map: Natural Earth'}"/></Hyperlink>
             </TextBlock>
         </StackPanel>
 

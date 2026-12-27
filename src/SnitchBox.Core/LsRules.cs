@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -92,17 +93,17 @@ public static class LsRules
         DateTime? result = null;
         var iso = System.Text.RegularExpressions.Regex.Match(value, @"^(\d{4})-(\d{2})-(\d{2})");
         var version = System.Text.RegularExpressions.Regex.Match(value, @"^(\d{4})\.(\d{2})(\d{2})(\.|$)");
-        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var ci = CultureInfo.InvariantCulture;
         if (iso.Success || version.Success)
         {
             var m = iso.Success ? iso : version;
             if (DateTime.TryParseExact($"{m.Groups[1].Value}-{m.Groups[2].Value}-{m.Groups[3].Value}", "yyyy-MM-dd", ci,
-                    System.Globalization.DateTimeStyles.None, out var d)) result = d;
+                    DateTimeStyles.None, out var d)) result = d;
         }
         else if (key != "version")
         {
             var text = value.Replace("(UTC)", "").Replace("UTC", "").Replace("GMT", "").Trim().TrimEnd(',');
-            if (DateTime.TryParse(text, ci, System.Globalization.DateTimeStyles.AllowWhiteSpaces, out var d)) result = d.Date;
+            if (DateTime.TryParse(text, ci, DateTimeStyles.AllowWhiteSpaces, out var d)) result = d.Date;
         }
         // Unsinnige Angaben (Versionsnummern wie „1.0“, Daten in der Zukunft) verwerfen.
         return result is { } r && r.Year >= 2000 && r <= DateTime.Today.AddDays(2) ? r : null;
@@ -118,9 +119,100 @@ public static class LsRules
         set.Add(d);
     }
 
-    /// <summary>Eigener Schlüssel für den Windows-Dienst (Little Snitch kennt keine Dienste); ohne ihn würde aus „DiagTrack verbieten“
-    /// beim Wiedereinlesen „svchost.exe verbieten“.</summary>
-    private const string ServiceKey = "snitchbox-service";
+    /// <summary>Eigene Schlüssel für das, was das Format nicht kennt: Windows-Dienst (sonst würde aus „DiagTrack verbieten“ beim Wiedereinlesen
+    /// „svchost.exe verbieten“), Profil, Frist und Regelpaket. Little Snitch und ältere Fassungen von SnitchBox überlesen sie – dort gilt so
+    /// eine Regel ohne die Einschränkung; der Export weist darauf hin (<see cref="HasOwnLimits"/>).</summary>
+    private const string ServiceKey = "snitchbox-service", ProfileKey = "snitchbox-profile", ExpiresKey = "snitchbox-expires", PresetKey = "snitchbox-preset";
+    /// <summary>Tritt eine Regel hinter andere der Datei zurück (<see cref="Rule.YieldsTo"/>), nennt sie deren Kennungen.</summary>
+    private const string IdKey = "snitchbox-id", YieldsKey = "snitchbox-yields";
+
+    /// <summary>Lässt sich die Regel weitergeben? „Bis zum Beenden“ und „bis zum Neustart“ hängen an einem Prozess bzw. Windows-Start dieses
+    /// Rechners; in einer Datei würden sie zu dauerhaften Regeln. Der Export lässt sie aus.</summary>
+    public static bool Portable(Rule r) => r.Lifetime is LifetimeKind.Forever or LifetimeKind.Timed;
+
+    /// <summary>Hat die Regel eine Einschränkung, die nur SnitchBox versteht (Dienst, Profil, Frist)?</summary>
+    public static bool HasOwnLimits(Rule r) => r.Service.Length > 0 || r.Profile != null || r.Lifetime == LifetimeKind.Timed;
+
+    /// <summary>Was „Exportieren“ nimmt: genau die Auswahl, auch eine einzelne Regel; ohne Auswahl alle eigenen.</summary>
+    public static List<Rule> Choose(IReadOnlyCollection<Rule> selected, IEnumerable<Rule> all) => selected.Count > 0 ? [.. selected] : all.Where(r => !r.Factory).ToList();
+
+    /// <summary>Ergebnis von <see cref="Adopt"/>: neu, schon vorhanden (nicht doppelt angelegt), abgelaufen (ausgelassen), neu angelegte Profile.</summary>
+    public sealed record Adopted(int Added, int Known, int Expired, IReadOnlyList<string> Profiles);
+
+    /// <summary>Regeln einer Datei in den Bestand übernehmen (unter der Sperre der Engine). Fehlende Profile entstehen dabei – sonst gälte eine
+    /// solche Regel nie und ließe sich auch nicht einschalten. Eine eigene Regel und eine gleiche aus einem Regelpaket sind zweierlei: Mit dem
+    /// Paket verschwindet nur dessen Regel.</summary>
+    public static Adopted Adopt(Store store, IEnumerable<Rule> rules, string systemRoot, DateTime now)
+    {
+        var incoming = rules.ToList();
+        var expired = incoming.RemoveAll(r => r.Lifetime == LifetimeKind.Timed && r.Expires <= now);
+        // Nachschlagen statt jede mit jeder vergleichen: Solange das läuft, wartet jede neue Verbindung, und eine Datei kann Tausende Regeln haben.
+        var index = new Dictionary<(int, RuleAction), List<Rule>>();
+        void Note(Rule r)
+        {
+            var key = (r.ScopeHash(), r.Action);
+            if (index.TryGetValue(key, out var same)) same.Add(r);
+            else index[key] = [r];
+        }
+        Rule? Find(Rule like, RuleAction action, Predicate<Rule> fits) =>
+            index.GetValueOrDefault((like.ScopeHash(), action))?.Find(have => fits(have) && have.SameScope(like));
+        foreach (var r in store.Rules) Note(r);
+
+        // Ein Paket gilt als Ganzes. Die Marke behält nur, was wirklich dazugehört, und nur, wenn das Paket danach vollständig ist – sonst stünde
+        // sein Schalter auf „an“, obwohl das meiste fehlt. Alles andere wird zur eigenen Regel.
+        foreach (var part in incoming.Where(r => r.Preset != null).GroupBy(r => r.Preset!).ToList())
+        {
+            var whole = WindowsPresets.Create(part.Key, systemRoot);
+            var genuine = part.Where(r => whole.Any(p => p.Action == r.Action && p.SameScope(r))).ToHashSet();
+            var complete = whole.All(p => genuine.Any(p.SameScope) || Find(p, p.Action, have => have.Preset == part.Key) != null);
+            foreach (var r in part)
+                if (!complete || !genuine.Contains(r)) r.Preset = null;
+        }
+
+        var known = 0;
+        var added = new HashSet<Rule>();
+        var counterparts = new Dictionary<Guid, Rule>(); // Kennung in der Datei → Regel im Bestand
+        var yielding = new List<(Rule Rule, IReadOnlyList<Guid> To)>();
+        var profiles = new List<string>();
+        foreach (var r in incoming)
+        {
+            var have = r.Preset != null
+                ? Find(r, r.Action, x => x.Preset == r.Preset) // ist das Paket schon da, bleibt es, wie es ist
+                : Find(r, r.Action, x => x.Preset == null && RuleCleanup.SameEffect(x, r));
+            counterparts.TryAdd(r.Id, have ?? r);
+            if (r.YieldsTo is { } to) yielding.Add((have ?? r, to));
+            if (have != null) { known++; continue; }
+            (r.Id, r.YieldsTo) = (Guid.NewGuid(), null); // die Kennungen gelten nur in der Datei; im Bestand kann es sie schon geben
+            if (r.Profile != null && !store.Settings.Profiles.Contains(r.Profile))
+            {
+                store.Settings.Profiles.Add(r.Profile);
+                profiles.Add(r.Profile);
+            }
+            store.Rules.Add(r);
+            Note(r);
+            added.Add(r);
+        }
+        // Ausnahmen bleiben welche. Eine schon vorhandene Regel tritt nur hinter eine zurück, die erst jetzt dazukam, und eine eigene nur, wenn
+        // jene vor ihr endet: Eine fremde Datei soll keine vorhandene Entscheidung auf Dauer aufheben.
+        var places = new Dictionary<Guid, int>();
+        for (var i = 0; i < store.Rules.Count && yielding.Count > 0; i++) places[store.Rules[i].Id] = i;
+        foreach (var (r, to) in yielding)
+        {
+            if (r.Factory) continue;
+            var fresh = added.Contains(r);
+            var own = to.Select(id => counterparts.GetValueOrDefault(id)).OfType<Rule>()
+                .Where(o => o is { Preset: null, Factory: false } && o.Action != r.Action && RuleCleanup.MayOverlap(o, r)
+                            && (fresh || (added.Contains(o) && (r.Preset != null || !RuleCleanup.Outlives(o, r)))))
+                .Select(o => o.Id);
+            var at = places[r.Id];
+            var all = own.Union(store.Rules[at].YieldsTo ?? []).ToList();
+            if (all.Count == 0) continue;
+            store.Rules[at] = store.Rules[at].Clone(); // Kopie statt Änderung: die alte Regel steckt noch im bisherigen Regelstand
+            store.Rules[at].YieldsTo = all;
+        }
+        RuleCleanup.Untangle(store.Rules);
+        return new Adopted(added.Count, known, expired, profiles);
+    }
 
     private static Rule? ParseRule(JsonObject o)
     {
@@ -137,6 +229,17 @@ public static class LsRules
         var process = Text(o["process"]);
         r.Process = process.Equals("any", StringComparison.OrdinalIgnoreCase) ? "" : process;
         r.Service = Text(o[ServiceKey]);
+        r.Profile = Text(o[ProfileKey]) is { Length: > 0 } profile ? profile : null;
+        r.Preset = Text(o[PresetKey]) is { Length: > 0 } preset ? preset : null;
+        if (Guid.TryParse(Text(o[IdKey]), out var id)) r.Id = id;
+        var yields = Strings(o[YieldsKey]).Select(x => Guid.TryParse(x, out var to) ? to : Guid.Empty).Where(x => x != Guid.Empty).ToList();
+        if (yields.Count > 0) r.YieldsTo = yields;
+        if (o[ExpiresKey] is { } until)
+        {
+            // Eine unlesbare Frist macht die Regel nicht dauerhaft: Sie kommt ausgeschaltet an.
+            if (DateTimeOffset.TryParse(Text(until), CultureInfo.InvariantCulture, DateTimeStyles.None, out var end)) (r.Lifetime, r.Expires) = (LifetimeKind.Timed, end.LocalDateTime);
+            else r.Enabled = false;
+        }
         var ports = Text(o["ports"]);
         r.Ports = ports.Equals("any", StringComparison.OrdinalIgnoreCase) ? "" : ports;
         if (!PortSet.TryParse(r.Ports, out _)) return null;
@@ -160,10 +263,14 @@ public static class LsRules
         return r;
     }
 
+    /// <summary>Schreibt Regeln als .lsrules; nur, was sich weitergeben lässt (<see cref="Portable"/>).</summary>
     public static string Export(string name, IEnumerable<Rule> rules)
     {
         var arr = new JsonArray();
-        foreach (var r in rules)
+        var portable = rules.Where(Portable).ToList();
+        var ids = portable.Select(r => r.Id).ToHashSet();
+        var exceptions = portable.SelectMany(r => r.YieldsTo ?? []).ToHashSet();
+        foreach (var r in portable)
         {
             var o = new JsonObject
             {
@@ -173,6 +280,11 @@ public static class LsRules
                 ["priority"] = r.HighPriority ? "high" : "regular",
             };
             if (r.Service.Length > 0) o[ServiceKey] = r.Service;
+            if (r.Profile != null) o[ProfileKey] = r.Profile;
+            if (r is { Lifetime: LifetimeKind.Timed, Expires: { } end }) o[ExpiresKey] = new DateTimeOffset(end).ToString("o", CultureInfo.InvariantCulture);
+            if (r.Preset != null) o[PresetKey] = r.Preset;
+            if (exceptions.Contains(r.Id)) o[IdKey] = r.Id.ToString();
+            if (r.YieldsTo?.Where(ids.Contains).ToList() is { Count: > 0 } own) o[YieldsKey] = new JsonArray(own.Select(id => (JsonNode)id.ToString()).ToArray());
             if (!r.Enabled) o["disabled"] = true;
             if (PortSet.TryParse(r.Ports, out var ps) && !ps.Any) o["ports"] = r.Ports;
             if (r.Protocol != Proto.Any) o["protocol"] = r.Protocol == Proto.Tcp ? "tcp" : "udp";

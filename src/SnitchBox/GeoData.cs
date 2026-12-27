@@ -83,10 +83,10 @@ internal static class GeoData
                 if (response.StatusCode == HttpStatusCode.NotFound) { last = Loc.T("Die Ländertabelle ist auf dem Server nicht zu finden.", "The country table was not found on the server."); continue; }
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength > MaxDownload) return Loc.T("Die Datei ist unerwartet groß.", "The file is unexpectedly large.");
-                var packed = await ReadLimited(await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false), MaxDownload, token).ConfigureAwait(false);
+                using var packed = await ReadLimited(await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false), MaxDownload, token).ConfigureAwait(false);
                 byte[] data;
-                using (var gz = new GZipStream(new MemoryStream(packed), CompressionMode.Decompress))
-                    data = await ReadLimited(gz, MaxUnpacked, token).ConfigureAwait(false);
+                using (var gz = new GZipStream(packed, CompressionMode.Decompress))
+                    data = (await ReadLimited(gz, MaxUnpacked, token).ConfigureAwait(false)).ToArray();
                 var db = new CountryDb(data); // wirft bei kaputter oder falscher Datei
                 if (db.CountryOf(IPAddress.Parse("193.99.144.80")) == null && db.CountryOf(IPAddress.Parse("8.8.8.8")) == null)
                     return Loc.T("Die heruntergeladene Tabelle enthält keine Länder.", "The downloaded table contains no countries.");
@@ -124,16 +124,6 @@ internal static class GeoData
         }
     }
 
-    private static async Task<byte[]> ReadLimited(Stream source, long limit, CancellationToken cancel)
-    {
-        using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        int n;
-        while ((n = await source.ReadAsync(chunk, cancel).ConfigureAwait(false)) > 0)
-        {
-            if (buffer.Length + n > limit) throw new InvalidDataException("Datei zu groß");
-            buffer.Write(chunk, 0, n);
-        }
-        return buffer.ToArray();
-    }
+    private static async Task<MemoryStream> ReadLimited(Stream source, long limit, CancellationToken cancel) =>
+        await LimitedStream.ReadAsync(source, limit, cancel).ConfigureAwait(false) ?? throw new InvalidDataException("Datei zu groß");
 }

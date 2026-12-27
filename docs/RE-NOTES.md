@@ -750,6 +750,61 @@ reviewers, implemented “package 1 + VPN fix”).
   connected VPN (window and tray) asks first: the tunnel is blocked as well.
 - 27 new core tests (521 in total), 33 new texts in all 12 languages.
 
+## Build 52 – fixes after an independent review
+User’s request: retrace, fix and test 16 findings and 7 improvements from a review of Build 51. Cause, fix, tests and limits per finding (in
+German): docs/PRUEFBERICHT-FEHLERBEHEBUNG.md.
+- **Configuration (01):** Store.Load tells apart “no file”, “cannot be read right now” and “damaged”. Locked: retries for about three seconds,
+  then ConfigUnavailableException – SnitchBox asks “Try again?” and never starts with factory settings on top of your own rules. Damaged: first a
+  backup (config.json.defekt-…), then the usable rest, every setting on its own; a rule with unusable values comes back switched off, never wider.
+  Missing or damaged factory rules and profiles that rules still belong to are created again. Store.LoadProblem tells the user. FirewallEngine.SavePending
+  repeats a failed save every few seconds.
+- **Rule packages and exceptions (02):** cleaning up and the package switches leave your own rules alone. `Rule.YieldsTo` names the rules that another
+  one steps back behind: RuleSet.Evaluate skips it wherever one of them applies. So a package rule stays switched on while your own exception
+  applies, and takes effect again as soon as the exception expires or is switched off or deleted. In the same way, your own permanent rule gives way
+  to a timed one with the opposite action only as long as that lasts (Build 51 deleted it). Several decisions on top of each other each apply until
+  they end; if an exception is revoked, the older rule is back in full at once. Made narrower or wider, an exception stays one as long as both rules
+  can still match the same connection (RuleCleanup.MayOverlap). Merging and cleaning up keep exceptions. A package rule you change becomes your own.
+  RuleCleanup.Place holds everything that happens on saving. Build 51 and older do not know the field: after going back, both rules count the same, so
+  usually the denial applies again, even after updating again.
+- **Merging (03):** RuleSet.Suspended checks every name on its own, so a merged rule decides exactly like the separate ones. If an address has
+  several names and all of them are denied, the denial now applies – two such denials used to suspend each other. RuleCleanup.MakesRedundant also
+  keeps a rule that alone holds off a blocklist or is an exception.
+- **Timed rules (04):** Decision.Until limits remembered verdicts (Flow.Deadline); FirewallEngine.ExpireRules runs every few seconds even
+  without traffic and cuts existing connections that are denied from then on (RuleSet.AsOf evaluates “before” with the time before expiry). If no
+  rule applies any more they stay open, as when a rule is deleted; only new attempts follow the operation mode.
+- **Blocklists (05–07, V3, V4):** documents without entries (rule groups included) are an error; additional rules are reported. First the file,
+  then memory; any error keeps the previous state and is shown at the list. A RuleSet keeps the sets it was built with – so the comparison sees
+  what only the new version blocks. Downloads have a deadline (5 minutes) and a limit in bytes (LimitedStream). Blocklist.Format marks lists
+  from Build 50 or older (hosts and domains mixed): the daily update reloads subscriptions, imported files get a note.
+- **.lsrules (08):** own keys `snitchbox-profile`, `snitchbox-expires` (ISO 8601 with time zone) and `snitchbox-preset` next to
+  `snitchbox-service`; an exception carries `snitchbox-id`, and whatever steps back behind it names it in `snitchbox-yields`. Other programs ignore
+  these. The export takes exactly the selection (even a single rule), leaves out “until quit/restart” and says both beforehand. The import creates
+  missing profiles and counts duplicates and expired rules instead of adding them. A rule package only counts as a whole: single rules from it
+  become your own; your own rule and an equal one of the package exist side by side.
+- **DNS aliases (09):** HostCache keeps them per name; they go away with the name.
+- **Network Monitor and history (10, 11, 14, 15):** a row shows the address seen last. “Only until quit” removes what was loaded from earlier
+  sessions (ConnectionLog.DropRestored). Attempts count when they arrive, not again with the answer; a row waits as long as one of its alerts is
+  open. Blocklist hits count per attempt and are saved every five minutes, on quit and on sign-out (SaveStatistics).
+- **Alerts (12, 13):** the app listens before the filter starts (App.Connect); answering an alert that is already settled changes nothing.
+- **View options (16):** SaveUiSetting and ChangeSettings save without a new rule set as long as no verdict changes.
+- **Setup (V1, installer/SafeInstall.cs):** runtime and new files first, while SnitchBox keeps filtering, then quit, rename, configure, start. If
+  something fails before the swap, SnitchBox simply keeps running; if the swap fails, the old files come back and SnitchBox starts again. Only if the
+  download of the runtime fails (SnitchBox itself may hold it up) is it closed and the download repeated once – not as SYSTEM, where it could not be
+  started again. The message always names cause and state. It quits via the event `Global\SnitchBox.Quit` (only administrators and SYSTEM may trigger
+  it); older builds do not know it and are ended as before. Only what lies in the program folder is started. Uninstalling also works when SnitchBox
+  hangs; the message then names the restart it needs. What Windows can only delete during that restart gets another name first (FileSwap.SetAside):
+  only the path is noted, otherwise it would hit a file installed in the meantime.
+- **Filter state (V2):** FilterService.Watch notices when the receive loop ends early, closes the driver handles at once (otherwise the network
+  would hang), raises Failed, and the app offers a restart. ReceiveFailures tells single errors from a driver that delivers nothing any more
+  (error after error for five seconds).
+- **Small windows (V5):** blocklists, rule list, Network Monitor and settings fit into 753 × 397 (1024 × 768 at 125 %): columns shrink to a
+  minimum width, below that the list scrolls sideways; SplitPanel stacks button bars when space runs out.
+- **Help text and compiler warnings (V6, V7):** the text about blocklists names the actual precedence; core, app, tests and setup compile without
+  warnings.
+- **Tests:** 1055 core tests (521 before; new: tests/SnitchBox.Tests/ReportTests*.cs per finding, InstallerTests.cs with a fault at every step of
+  the installation) and 650 checks of the user interface (tests/SnitchBox.UiTests: real windows on a hidden desktop, without the driver and with
+  their own data folder; 12 languages, light and dark, four window sizes). build-windows.ps1 runs both. 41 new texts in all languages.
+
 ## Open
 - SNI evaluation with DoH; recognize DoH/DoT servers (encrypted DNS bypasses host names and blocklists).
 - Names from the TLS handshake (SNI) as a choice among the DNS names of an address, so that shared addresses become unambiguous (Build 47).

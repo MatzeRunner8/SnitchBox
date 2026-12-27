@@ -44,6 +44,10 @@ public sealed class Rule
     public bool Factory { get; set; }
     /// <summary>Gehört zu einem Regelpaket (<see cref="WindowsPresets"/>, etwa „Windows-Telemetrie sperren“); null = eigene Regel.</summary>
     public string? Preset { get; set; }
+    /// <summary>Kennungen eigener Regeln, mit denen sich der Nutzer später für dieselben Verbindungen anders entschieden hat
+    /// (<see cref="RuleCleanup.Place"/>); null = keine. Wo eine davon gilt, tritt diese zurück – und gilt wieder, sobald jene abläuft,
+    /// abgeschaltet oder gelöscht ist oder selbst hinter eine jüngere zurücktritt. Das betrifft Regeln eines Pakets und eigene, denen eine nur befristete entgegensteht.</summary>
+    public IReadOnlyList<Guid>? YieldsTo { get; set; }
 
     /// <summary>Prozessangabe für den Windows-Kern (PID 4). Wird nur genau so verglichen, nie als Dateiname –
     /// sonst gälte eine Regel für „System“ auch für jede Datei C:\…\System.</summary>
@@ -65,6 +69,16 @@ public sealed class Rule
         && Protocol == o.Protocol && Profile == o.Profile
         && (PortSet.TryParse(Ports, out var a) && PortSet.TryParse(o.Ports, out var b) ? a.SameAs(b) : Ports.Trim() == o.Ports.Trim())
         && Targets.Select(t => t.Trim().TrimEnd('.').ToLowerInvariant()).ToHashSet().SetEquals(o.Targets.Select(t => t.Trim().TrimEnd('.').ToLowerInvariant()));
+
+    /// <summary>Gleich bei Regeln, die nach <see cref="SameScope"/> für dieselben Verbindungen gelten – zum Nachschlagen in langen Listen.</summary>
+    public int ScopeHash()
+    {
+        var targets = 0;
+        foreach (var t in Targets.Select(t => t.Trim().TrimEnd('.').ToLowerInvariant()).Distinct()) targets = unchecked(targets + t.GetHashCode());
+        var ports = PortSet.TryParse(Ports, out var p) ? p.GetHashCode() : Ports.Trim().GetHashCode();
+        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(Process), StringComparer.OrdinalIgnoreCase.GetHashCode(Service),
+            Direction, Remote, Protocol, Profile, ports, targets);
+    }
 
     [JsonIgnore] public bool AnyProcess => Process.Length == 0;
     /// <summary>Anzeigename: bei Windows Update und dem Viren- &amp; Bedrohungsschutz deren Name vorn, damit solche Regeln sofort
@@ -209,6 +223,8 @@ public sealed class Blocklist
     /// <summary>Stand der Liste laut ihrem eigenen Kopf (null = unbekannt). Ist er alt, wird die Liste nicht mehr gepflegt.</summary>
     public DateTime? SourceDate { get; set; }
     public int Count { get; set; }
+    /// <summary>So viele Regeln stehen zusätzlich im abonnierten Dokument; ein Abonnement übernimmt nur die Einträge.</summary>
+    public int SkippedRules { get; set; }
     /// <summary>Gesperrte Verbindungsversuche (neue Verbindungen, nicht Pakete) und der letzte davon.</summary>
     public long Hits { get; set; }
     public DateTime? LastHit { get; set; }
@@ -216,22 +232,52 @@ public sealed class Blocklist
     public string? SystemHit { get; set; }
     public string? SystemHitHost { get; set; }
     public DateTime? SystemHitTime { get; set; }
-    /// <summary>Kleingeschriebene Domains; ein Eintrag sperrt auch alle Subdomains.</summary>
+    /// <summary>Stand der Listendatei: 0 = aus Build 50 oder älter (Hosts und Domains gemeinsam, jeder Eintrag sperrt auch Subdomains –
+    /// welcher Art er war, lässt sich nicht mehr feststellen), <see cref="CurrentFormat"/> = getrennt.</summary>
+    public int Format { get; set; }
+    public const int CurrentFormat = 1;
+    /// <summary>Genaue Hosts stehen noch unter den Domains und sperren zu viel. Das behebt nur neuer Inhalt: aktualisieren oder neu importieren.</summary>
+    [JsonIgnore] public bool OldFormat => Format < CurrentFormat && Count > 0;
+    /// <summary>Kleingeschriebene Domains; ein Eintrag sperrt auch alle Subdomains. Die Menge wird bei einer Aktualisierung ersetzt, nie
+    /// geändert: Ein schon gebauter <see cref="RuleSet"/> behält so den Stand, mit dem er entstand.</summary>
     [JsonIgnore] public HashSet<string> Domains { get; set; } = [];
-    /// <summary>Kleingeschriebene Hostnamen, die nur genau so gesperrt sind (aus hosts-Dateien).</summary>
+    /// <summary>Kleingeschriebene Hostnamen, die nur genau so gesperrt sind (aus hosts-Dateien); ebenfalls nur als Ganzes ersetzt.</summary>
     [JsonIgnore] public HashSet<string> Hosts { get; set; } = [];
+
+    /// <summary>Fehler der letzten Aktualisierung in dieser Sitzung (null = keiner); die Einträge davor gelten weiter.</summary>
+    [JsonIgnore] public string? UpdateError { get; set; }
+    /// <summary>Belegt, solange die Liste aktualisiert wird.</summary>
+    internal readonly SemaphoreSlim Updating = new(1, 1);
+    [JsonIgnore] public bool IsUpdating => Updating.CurrentCount == 0;
+
+    /// <summary>Die Einträge eines Dokuments als neuen Stand übernehmen (unter der Sperre der Engine, wenn die Liste schon gilt).</summary>
+    public void Take(LsRules.Document doc)
+    {
+        Domains = doc.Denied;
+        Hosts = doc.DeniedHosts;
+        Count = doc.Count;
+        SourceDate = doc.SourceDate;
+        Updated = DateTime.Now;
+        Format = CurrentFormat;
+    }
+
+    /// <summary>Fällig für die tägliche Aktualisierung: noch nie, vor über einem Tag oder im alten Format geladen (auch wenn die Uhr einmal
+    /// falsch ging und das Datum in der Zukunft liegt).</summary>
+    public bool Due(DateTime now) => Enabled && Url.Length > 0 && (Updated is not { } last || (now - last).Duration() > TimeSpan.FromDays(1) || OldFormat);
 
     /// <summary>Älter als ein Jahr: die Liste wird vermutlich nicht mehr gepflegt.</summary>
     public bool Outdated(DateTime now) => SourceDate is { } d && d < now.AddYears(-1);
 
     /// <summary>Steht der Hostname (kleingeschrieben) auf der Liste – genau oder über eine seiner Domains (ohne die TLD allein)?</summary>
-    public bool Contains(string host)
+    public bool Contains(string host) => Contains(host, Domains, Hosts);
+
+    internal static bool Contains(string host, HashSet<string> domains, HashSet<string> hosts)
     {
-        if (Hosts.Contains(host)) return true;
+        if (hosts.Contains(host)) return true;
         var s = host;
         while (true)
         {
-            if (Domains.Contains(s)) return true;
+            if (domains.Contains(s)) return true;
             var dot = s.IndexOf('.');
             if (dot < 0) return false;
             s = s[(dot + 1)..];
@@ -243,6 +289,10 @@ public sealed class Blocklist
     /// Domain und die Hosts danach als Domains – so wie sie es immer getan haben.</summary>
     public const string HostsMarker = "#exact-hosts";
 }
+
+/// <summary>Die Konfiguration ist da, lässt sich aber gerade nicht lesen (ein anderes Programm hält sie offen) oder nicht sichern. SnitchBox
+/// startet dann nicht mit Werkseinstellungen: Das nächste Speichern überschriebe sonst die eigenen Regeln.</summary>
+public sealed class ConfigUnavailableException(string message, Exception inner) : Exception(message, inner);
 
 /// <summary>Alles, was gespeichert wird: Einstellungen, Regeln, Blocklisten (Einträge je Liste in eigener Datei).</summary>
 public sealed class Store
@@ -265,69 +315,322 @@ public sealed class Store
     private readonly object _fileGate = new();
     private long _nextVersion, _writtenVersion;
 
+    // Nach einer Beschädigung: Sicherung der alten Datei und ob nur ein Teil fehlt (sonst gelten Werkseinstellungen).
+    private string? _damagedCopy;
+    private bool _partlyDamaged;
+    // Einzelne Einstellungen waren unlesbar (Salvage) und haben jetzt ihren Werkswert.
+    private bool _settingsLost;
+    /// <summary>Regeln oder die Angaben zu den Werksregeln gingen verloren: <see cref="FactoryRules.Ensure"/> ergänzt fehlende Werksregeln.</summary>
+    [JsonIgnore] public bool RulesLost { get; private set; }
+
+    /// <summary>Hinweis für den Nutzer, wenn die Konfiguration beschädigt war, samt Ort der Sicherung; null = alles in Ordnung.</summary>
+    [JsonIgnore]
+    public string? LoadProblem => _damagedCopy == null ? null
+        : (_partlyDamaged
+              ? Loc.T("Die Konfiguration von SnitchBox war teilweise beschädigt. Der brauchbare Teil ist übernommen, fehlende Angaben haben ihre Werkseinstellung. Bitte prüfe deine Regeln.",
+                      "The SnitchBox configuration was partly damaged. The usable part was kept; missing values have their factory setting. Please check your rules.")
+              : Loc.T("Die Konfiguration von SnitchBox war beschädigt. SnitchBox startet mit Werkseinstellungen; eigene Regeln und Blocklisten fehlen.",
+                      "The SnitchBox configuration was damaged. SnitchBox starts with factory settings; your own rules and blocklists are missing."))
+          + "\n\n" + Loc.F("Sicherung der alten Datei:\n{0}", "Backup of the old file:\n{0}", _damagedCopy);
+
+    /// <summary>So oft wird eine gesperrte Datei gelesen, mit so viel Pause dazwischen (zusammen rund drei Sekunden).</summary>
+    internal const int ReadAttempts = 10;
+    internal static TimeSpan ReadPause { get; set; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>Liest eine Datei; ist sie gesperrt, noch einige Male. null = es gibt sie nicht. Bleibt sie gesperrt: die Ausnahme.</summary>
+    private static T? ReadRetrying<T>(string path, Func<string, T> read, int attempts = ReadAttempts) where T : class
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return read(path); }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < attempts) { Thread.Sleep(ReadPause); }
+        }
+    }
+
+    /// <summary>Lädt die Konfiguration. Unterschieden wird: Es gibt keine (erster Start) – sie ist gerade nicht lesbar
+    /// (<see cref="ConfigUnavailableException"/>, nichts wird ersetzt) – ihr Inhalt ist unbrauchbar oder lückenhaft: Dann entsteht zuerst eine
+    /// Sicherung, danach gelten Werkseinstellungen bzw. der brauchbare Rest, und <see cref="LoadProblem"/> sagt es.</summary>
     public static Store Load()
     {
-        Store s;
-        try
+        byte[]? raw;
+        try { raw = ReadRetrying(ConfigPath, File.ReadAllBytes); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            s = File.Exists(ConfigPath) ? JsonSerializer.Deserialize<Store>(File.ReadAllText(ConfigPath), Json) ?? new Store() : new Store();
+            Log.Write("Konfiguration gerade nicht lesbar: " + e.Message);
+            throw new ConfigUnavailableException(Loc.F("Die Konfiguration von SnitchBox lässt sich gerade nicht lesen:\n{0}\n\n{1}",
+                "The SnitchBox configuration cannot be read right now:\n{0}\n\n{1}", ConfigPath, e.Message), e);
         }
-        catch (Exception e)
+        var s = new Store();
+        if (raw != null)
         {
-            // Mit Zeitstempel, damit ein zweiter Fehlschlag die erste Sicherung nicht überschreibt.
-            var copy = $"{ConfigPath}.defekt-{DateTime.Now:yyyyMMdd-HHmmss}";
-            Log.Write($"Konfiguration unlesbar, starte mit Werkseinstellungen (Sicherung: {copy}): {e.Message}");
-            try { File.Copy(ConfigPath, copy, false); } catch { }
-            s = new Store();
+            using var reader = new StreamReader(new MemoryStream(raw), System.Text.Encoding.UTF8); // erkennt eine BOM, wie File.ReadAllText
+            var text = reader.ReadToEnd();
+            List<string> repaired = [];
+            var usable = true;
+            try { s = JsonSerializer.Deserialize<Store>(text, Json) ?? throw new JsonException("leer"); }
+            catch (Exception e) when (IsBadContent(e))
+            {
+                Log.Write("Konfiguration unbrauchbar: " + e.Message);
+                if (Salvage(text) is { } rest) (s, repaired) = (rest, ["einzelne Teile unlesbar"]);
+                else (s, usable) = (new Store(), false);
+            }
+            repaired.AddRange(s.Repair());
+            if (!usable || repaired.Count > 0)
+            {
+                Log.Write(usable ? "Konfiguration lückenhaft, ergänzt: " + string.Join(", ", repaired) : "Start mit Werkseinstellungen");
+                s._partlyDamaged = usable;
+                s._damagedCopy = BackupDamaged(raw);
+            }
         }
+        // Bis alle Listen gelesen sind, wird nicht gefiltert: Auf gesperrte Dateien nur einmal warten, nicht für jede von neuem.
+        var attempts = ReadAttempts;
         foreach (var b in s.Blocklists)
+            if (!ReadEntries(b, attempts)) attempts = 1;
+        return s;
+    }
+
+    private static bool IsBadContent(Exception e) =>
+        e is JsonException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException;
+
+    /// <summary>Der brauchbare Rest, wenn sich die Datei als Ganzes nicht einlesen lässt (etwa eine Regel mit einem Wert, den erst eine neuere
+    /// Fassung kennt): jeder Teil für sich, Unlesbares fällt weg. null, wenn der Text gar kein JSON ist.</summary>
+    private static Store? Salvage(string text)
+    {
+        static T? Part<T>(System.Text.Json.Nodes.JsonNode? node) where T : class
         {
+            try { return node?.Deserialize<T>(Json); }
+            catch (Exception e) when (IsBadContent(e)) { return null; }
+        }
+        // Unlesbare Einträge bleiben null; Repair wirft sie hinaus und zählt sie.
+        static List<T> Items<T>(System.Text.Json.Nodes.JsonNode? node) where T : class
+        {
+            if (node is not System.Text.Json.Nodes.JsonArray all) return null!;
+            var result = new List<T>();
+            foreach (var item in all) result.Add(Part<T>(item)!);
+            return result;
+        }
+        // Jede Einstellung für sich: Wegen einer unbekannten Betriebsart gehen sonst auch Profile und Sprache verloren.
+        static Settings? SettingsOf(System.Text.Json.Nodes.JsonNode? node, out bool lost)
+        {
+            lost = false;
+            if (node is not System.Text.Json.Nodes.JsonObject all) return null;
             try
             {
-                if (File.Exists(ListPath(b.Id)))
-                {
-                    var target = b.Domains = new HashSet<string>(StringComparer.Ordinal);
-                    b.Hosts = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var line in File.ReadLines(ListPath(b.Id)))
-                    {
-                        if (line == Blocklist.HostsMarker) target = b.Hosts;
-                        else if (line.Length > 0) target.Add(line);
-                    }
-                }
+                foreach (var name in all.Select(p => p.Key).ToList())
+                    if (Part<Settings>(new System.Text.Json.Nodes.JsonObject { [name] = all[name]?.DeepClone() }) == null) lost |= all.Remove(name);
+                return Part<Settings>(all);
             }
-            catch (Exception e) { Log.Write($"Blockliste {b.Name} unlesbar: {e.Message}"); }
+            catch (Exception e) when (IsBadContent(e)) { return null; } // etwa eine Angabe doppelt: Regeln und Listen bleiben trotzdem
         }
-        return s;
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(text) is not System.Text.Json.Nodes.JsonObject root) return null;
+            return new Store
+            {
+                Settings = SettingsOf(root[nameof(Settings)], out var lost)!, _settingsLost = lost,
+                Rules = Items<Rule>(root[nameof(Rules)]), Blocklists = Items<Blocklist>(root[nameof(Blocklists)]),
+            };
+        }
+        catch (Exception e) when (IsBadContent(e)) { return null; }
+    }
+
+    /// <summary>Beschädigte Konfiguration beiseitelegen (genau die gelesenen Bytes), mit Zeitstempel und nie über eine frühere Sicherung.
+    /// Gelingt das nicht, startet SnitchBox nicht – sonst ginge beim nächsten Speichern die einzige Fassung verloren.</summary>
+    private static string BackupDamaged(byte[] raw)
+    {
+        var name = $"{ConfigPath}.defekt-{DateTime.Now:yyyyMMdd-HHmmss}";
+        var copy = name;
+        for (var i = 1; File.Exists(copy); i++) copy = $"{name}-{i}";
+        try
+        {
+            using (var f = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                f.Write(raw);
+                f.Flush(flushToDisk: true);
+            }
+            Log.Write("Sicherung der beschädigten Konfiguration: " + copy);
+            return copy;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("Sicherung der beschädigten Konfiguration fehlgeschlagen: " + e.Message);
+            try { File.Delete(copy); } catch { } // keine halbe Sicherung liegen lassen
+            throw new ConfigUnavailableException(Loc.F("Die Konfiguration von SnitchBox ist beschädigt und lässt sich nicht sichern:\n{0}\n\n{1}",
+                "The SnitchBox configuration is damaged and cannot be backed up:\n{0}\n\n{1}", ConfigPath, e.Message), e);
+        }
+    }
+
+    /// <summary>Fehlende Teile (null in der Datei) ergänzen, damit später nichts daran scheitert. Eine Regel ohne brauchbare Angaben wird
+    /// abgeschaltet, nie weiter gefasst: Fehlt das Programm, gälte sie sonst für jedes. Liefert, was ergänzt wurde.</summary>
+    private List<string> Repair()
+    {
+        var done = new List<string>();
+        if (_settingsLost) done.Add("einzelne Einstellungen");
+        if (Settings == null) { Settings = new Settings(); done.Add("Settings"); }
+        if (Rules == null) { Rules = []; done.Add("Rules"); }
+        if (Blocklists == null) { Blocklists = []; done.Add("Blocklists"); }
+        if (Rules.RemoveAll(r => r == null) is > 0 and var rules) done.Add($"{rules} Regeln verworfen");
+        if (Blocklists.RemoveAll(b => b == null) is > 0 and var lists) done.Add($"{lists} Blocklisten verworfen");
+        static bool Damaged(Rule r) =>
+            r.Process == null || r.Service == null || r.Targets == null || r.Targets.Any(t => t == null) || r.Ports == null
+            || !Enum.IsDefined(r.Action) || !Enum.IsDefined(r.Direction) || !Enum.IsDefined(r.Remote) || !Enum.IsDefined(r.Protocol) || !Enum.IsDefined(r.Lifetime)
+            || (r.Lifetime == LifetimeKind.Timed && r.Expires == null);
+        // Eine Werksregel lässt sich weder bearbeiten noch löschen; eine beschädigte entsteht neu.
+        if (Rules.RemoveAll(r => r.Factory && Damaged(r)) is > 0 and var factory) done.Add($"{factory} Werksregeln verworfen");
+        // Ohne Werksregeln stünde Windows still (Namensauflösung, Updates). Sie lassen sich nicht löschen, fehlen also nur nach einem Schaden;
+        // die noch vorhandenen behalten ihren Zustand, auch wenn der Nutzer sie abgeschaltet hat.
+        RulesLost = done.Count > 0;
+        if (RulesLost) Settings.FactoryRulesCreated = Rules.Any(r => r.Factory);
+        foreach (var r in Rules)
+        {
+            r.Notes ??= "";
+            if (!Damaged(r)) continue;
+            r.Process ??= "";
+            r.Service ??= "";
+            r.Targets = r.Targets?.Where(t => t != null).ToList() ?? [];
+            r.Ports ??= "";
+            if (!Enum.IsDefined(r.Action)) r.Action = RuleAction.Deny;
+            if (!Enum.IsDefined(r.Direction)) r.Direction = Direction.Outgoing;
+            if (!Enum.IsDefined(r.Remote)) r.Remote = RemoteKind.Any;
+            if (!Enum.IsDefined(r.Protocol)) r.Protocol = Proto.Any;
+            if (!Enum.IsDefined(r.Lifetime) || (r.Lifetime == LifetimeKind.Timed && r.Expires == null)) r.Lifetime = LifetimeKind.Forever;
+            r.Enabled = false;
+            done.Add("Regel " + r.Id + " abgeschaltet");
+        }
+        RuleCleanup.Untangle(Rules);
+        foreach (var b in Blocklists)
+        {
+            // Die Kennung ist zugleich der Name der Listendatei.
+            var named = !string.IsNullOrEmpty(b.Id) && b.Id.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+            if (named && b.Name != null && b.Url != null) continue;
+            if (!named) b.Id = new Blocklist().Id;
+            b.Name ??= "";
+            b.Url ??= "";
+            done.Add("Blockliste " + b.Id);
+        }
+        var st = Settings;
+        if (st.Profiles == null || st.Profiles.Any(p => p == null)) { st.Profiles = st.Profiles?.Where(p => p != null).ToList() ?? []; done.Add("Profiles"); }
+        if (st.NetworkProfiles == null || st.NetworkProfiles.Any(p => p is not { NetworkId: not null, Name: not null }))
+        {
+            st.NetworkProfiles = st.NetworkProfiles?.Where(p => p is { NetworkId: not null, Name: not null }).ToList() ?? [];
+            done.Add("NetworkProfiles");
+        }
+        if (!Enum.IsDefined(st.Mode)) { st.Mode = OperationMode.Alert; done.Add("Mode"); }
+        // Gingen die Profile verloren, entstehen die wieder, an denen noch Regeln hängen – sonst ließen sich diese nie mehr einschalten.
+        if (done.Count > 0) st.Profiles.AddRange(Rules.Select(r => r.Profile).OfType<string>().Distinct().Except(st.Profiles).ToList());
+        return done;
+    }
+
+    /// <summary>Einträge einer Blockliste aus ihrer Datei lesen und die Anzahl an den tatsächlichen Stand angleichen: Angezeigt wird, was
+    /// wirklich sperrt. Passen Datei und Angaben nicht zusammen (Absturz mitten in einer Aktualisierung, Datei weg oder gesperrt), gilt ein
+    /// Abonnement als nicht aktualisiert und wird bald neu geladen. false: Die Datei blieb unlesbar.</summary>
+    private static bool ReadEntries(Blocklist b, int attempts)
+    {
+        var readable = true;
+        HashSet<string> domains = new(StringComparer.Ordinal), hosts = new(StringComparer.Ordinal);
+        try
+        {
+            var target = domains;
+            foreach (var line in ReadRetrying(ListPath(b.Id), File.ReadAllLines, attempts) ?? [])
+            {
+                if (line == Blocklist.HostsMarker) target = hosts;
+                else if (line.Length > 0) target.Add(line);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Blockliste {b.Name} unlesbar: {e.Message}");
+            readable = false;
+        }
+        b.Domains = domains;
+        b.Hosts = hosts;
+        if (hosts.Count > 0) b.Format = Blocklist.CurrentFormat;
+        var count = domains.Count + hosts.Count;
+        if (count == b.Count) return readable;
+        Log.Write($"Blockliste {b.Name}: {count} Einträge in der Datei, {b.Count} vermerkt");
+        b.Count = count;
+        if (b.Url.Length > 0) b.Updated = null;
+        return readable;
     }
 
     /// <summary>Nimmt den aktuellen Stand als Text auf. Der Aufrufer sorgt dafür, dass währenddessen niemand ändert
     /// (in der Engine: unter ihrer Sperre); geschrieben wird danach mit <see cref="Write"/> außerhalb der Sperre.</summary>
     public (string Json, long Version) Snapshot() => (JsonSerializer.Serialize(this, Json), Interlocked.Increment(ref _nextVersion));
 
-    /// <summary>Schreibt einen mit <see cref="Snapshot"/> aufgenommenen Stand; ein inzwischen überholter Stand wird verworfen.</summary>
-    public void Write((string Json, long Version) snapshot)
+    // Der neueste Stand, der sich nicht schreiben ließ; 0 = seitdem ist er oder ein neuerer in der Datei.
+    private long _failedVersion;
+    /// <summary>Speichern ist gescheitert, und die Datei ist noch immer älter als dieser Stand. Die Engine holt es nach
+    /// (<see cref="FirewallEngine.SavePending"/>).</summary>
+    [JsonIgnore] public bool Behind => Volatile.Read(ref _failedVersion) != 0;
+
+    /// <summary>Schreibt einen mit <see cref="Snapshot"/> aufgenommenen Stand; ein inzwischen überholter Stand wird verworfen.
+    /// false: ließ sich nicht schreiben (steht einmal im Protokoll, siehe <see cref="Behind"/>).</summary>
+    public bool Write((string Json, long Version) snapshot)
     {
         lock (_fileGate)
         {
-            if (snapshot.Version <= _writtenVersion) return;
+            if (snapshot.Version <= _writtenVersion) return true;
             try
             {
                 var tmp = ConfigPath + ".tmp";
                 WriteFresh(tmp, w => w.Write(snapshot.Json));
-                File.Move(tmp, ConfigPath, true);
+                Replace(tmp, ConfigPath);
                 _writtenVersion = snapshot.Version;
+                // Ein älterer Stand, der erst nach dem gescheiterten an die Reihe kam, holt nichts nach.
+                if (_failedVersion == 0 || snapshot.Version < _failedVersion) return true;
+                Log.Write("Speichern nachgeholt");
+                Volatile.Write(ref _failedVersion, 0);
+                return true;
             }
-            catch (Exception e) { Log.Write("Speichern fehlgeschlagen: " + e.Message); }
+            catch (Exception e)
+            {
+                if (!Behind) Log.Write("Speichern fehlgeschlagen: " + e.Message);
+                Volatile.Write(ref _failedVersion, Math.Max(_failedVersion, snapshot.Version));
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Zwischendatei an ihren Platz bringen. Kurz gesperrte Dateien (Virenscanner, Sicherungsprogramm) noch zweimal versuchen;
+    /// bleibt es dabei, verschwindet die Zwischendatei, und die alte Fassung gilt weiter.</summary>
+    private static void Replace(string tmp, string path)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(tmp, path, true);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt < 3) { Thread.Sleep(100); continue; }
+                try { File.Delete(tmp); } catch { }
+                throw;
+            }
         }
     }
 
     /// <summary>Schreibt eine Zwischendatei immer neu: eine vorhandene (womöglich untergeschobene, etwa ein Hardlink auf eine
-    /// fremde Datei) wird gelöscht, nicht überschrieben.</summary>
+    /// fremde Datei) wird gelöscht, nicht überschrieben. Der Inhalt liegt danach auf der Platte – sonst kann nach einem Absturz eine Datei
+    /// voller Nullen das Original ersetzt haben. Scheitert es (Datenträger voll), bleibt keine halbe Datei liegen.</summary>
     private static void WriteFresh(string path, Action<StreamWriter> write)
     {
         File.Delete(path);
-        using var w = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None), new System.Text.UTF8Encoding(false));
-        write(w);
+        try
+        {
+            using var f = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var w = new StreamWriter(f, new System.Text.UTF8Encoding(false));
+            write(w);
+            w.Flush();
+            f.Flush(flushToDisk: true);
+        }
+        catch
+        {
+            try { File.Delete(path); } catch { }
+            throw;
+        }
     }
 
     /// <summary>Aufnehmen und sofort schreiben; nur wenn niemand gleichzeitig ändert (beim Start, in Tests).</summary>
@@ -346,7 +649,8 @@ public sealed class Store
     }
 
     /// <summary>Schreibt die Einträge einer Liste (Standard: ihre aktuellen): erst die Domains, nach <see cref="Blocklist.HostsMarker"/>
-    /// die genauen Hosts. Ohne Sperre der Engine aufrufbar.</summary>
+    /// die genauen Hosts. Ohne Sperre der Engine aufrufbar. Scheitert das Schreiben, bleibt die alte Datei stehen und die Ausnahme geht an den
+    /// Aufrufer – der neue Stand darf dann nicht als gespeichert gelten.</summary>
     public void SaveBlocklist(Blocklist b, IEnumerable<string>? domains = null, IEnumerable<string>? hosts = null)
     {
         lock (_fileGate)
@@ -363,9 +667,13 @@ public sealed class Store
                     w.WriteLine(Blocklist.HostsMarker);
                     foreach (var h in exact) w.WriteLine(h);
                 });
-                File.Move(path + ".tmp", path, true);
+                Replace(path + ".tmp", path);
             }
-            catch (Exception e) { Log.Write("Blockliste speichern fehlgeschlagen: " + e.Message); }
+            catch (Exception e)
+            {
+                Log.Write("Blockliste speichern fehlgeschlagen: " + e.Message);
+                throw new IOException(Loc.F("Die Liste ließ sich nicht speichern: {0}", "The list could not be saved: {0}", e.Message), e);
+            }
         }
     }
 
@@ -454,6 +762,8 @@ public static class FactoryRules
             var at = store.Rules.FindLastIndex(r => r.Factory) + 1;
             store.Rules.InsertRange(at, ComponentRules().Where(n => !store.Rules.Any(r => r.Factory && r.Process == n.Process)));
         }
+        if (store.RulesLost)
+            store.Rules.InsertRange(0, Create(systemRoot).Where(n => !store.Rules.Any(r => r.Factory && r.SameScope(n))).ToList());
         s.FactoryRulesVersion = Version;
     }
 }

@@ -1,5 +1,6 @@
 ﻿# Baut SnitchBox unter Windows nach dist/ – wie build-windows.sh auf dem Mac, nur ohne neu gezeichnetes Symbol (app.ico bleibt).
-# Zählt BUILD_NUMBER hoch (-NoBump verhindert das). Vorher laufen die Kern-Tests (-NoTest überspringt sie).
+# Zählt BUILD_NUMBER hoch (-NoBump verhindert das). Vorher laufen die Kern-Tests und die der Oberfläche (auf einem unsichtbaren Desktop, ohne
+# Treiber und mit eigenem Datenordner; zusammen gut eine Minute, -NoTest überspringt beide).
 # .NET-10-SDK: Parameter -Dotnet, sonst Umgebungsvariable SNITCHBOX_DOTNET, ~\.dotnet, ..\optimizerDuck-src\dotnet-sdk-10.0.404 oder dotnet im PATH.
 # -Arm64Test: ARM-Testbuild nach dist-arm64\ – mit dem selbst übersetzten, testsignierten Treiber für Windows auf ARM64
 # (vorher scripts\build-windivert-arm64.ps1). Nur für Testgeräte/VMs mit Testsignatur-Modus, nicht für Releases.
@@ -29,9 +30,20 @@ foreach ($f in $sums.Keys) {
     if ((Get-FileHash -Algorithm SHA256 (Join-Path $Root $f)).Hash -ne $sums[$f]) { Write-Host "Falsche Prüfsumme: $f"; exit 1 }
 }
 
+# Compilerwarnungen zeigen: Der Stand ist frei davon, neue sollen auffallen. Nur NU1900 bleibt im Protokoll – NuGet erreicht dann seine
+# Datenbank mit Sicherheitshinweisen nicht, und das Projekt benutzt keine Pakete.
+function Show-Warnings([string[]]$Lines) { $Lines | Where-Object { $_ -match ': warning (?!NU1900)' } | Select-Object -Unique | ForEach-Object { Write-Host $_ } }
+
+function Invoke-Tests([string]$Project, [string]$Failed) {
+    $lines = @(& $Dotnet run --project (Join-Path $Root "tests\$Project") -v q | Where-Object { $_ })
+    $ok = $LASTEXITCODE -eq 0
+    Show-Warnings $lines
+    $lines | Where-Object { $_ -notmatch ': warning ' } | Select-Object -Last 3
+    if (-not $ok) { Write-Host $Failed; exit 1 }
+}
 if (-not $NoTest) {
-    & $Dotnet run --project (Join-Path $Root 'tests\SnitchBox.Tests') -v q | Where-Object { $_ -and $_ -notmatch 'warning' } | Select-Object -Last 3
-    if ($LASTEXITCODE -ne 0) { Write-Host 'Kern-Tests fehlgeschlagen'; exit 1 }
+    Invoke-Tests 'SnitchBox.Tests' 'Kern-Tests fehlgeschlagen'
+    Invoke-Tests 'SnitchBox.UiTests' 'Tests der Oberfläche fehlgeschlagen'
 }
 
 # Übersetzungen: Vorlage aus dem Code neu erzeugen und prüfen, dass jede Sprache vollständig ist (braucht Python).
@@ -63,6 +75,7 @@ function Publish([string]$Out, [string[]]$Extra) {
     $log = Join-Path $B 'publish.log'
     & $Dotnet publish (Join-Path $Root 'src\SnitchBox') -c Release -r win-x64 -p:PublishSingleFile=true @VerArgs @Extra -o $dir -v q | Out-File -Encoding utf8 $log
     if ($LASTEXITCODE -ne 0) { Get-Content $log | Select-String 'error' | Select-Object -Unique -First 40; exit 1 }
+    Show-Warnings (Get-Content $log)
 }
 
 $dist = Join-Path $Root $(if ($Arm64Test) { 'dist-arm64' } else { 'dist' })
@@ -112,8 +125,9 @@ $langResources = Get-ChildItem $langSource -Filter '??.json' | ForEach-Object { 
     "/resource:$(Join-Path $dist 'SnitchBox.exe'),SnitchBox.exe" "/resource:$(Join-Path $dist 'SnitchBoxStart.exe'),SnitchBoxStart.exe" `
     "/resource:$(Join-Path $Root 'src\SnitchBox\app.ico'),app.ico" @langResources `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Runtime.Serialization.dll /r:System.Xml.dll `
-    (Join-Path $Root 'installer\Setup.cs') $setupVersion
+    (Join-Path $Root 'installer\Setup.cs') (Join-Path $Root 'installer\SafeInstall.cs') $setupVersion
 if ($LASTEXITCODE -ne 0) { Write-Host 'Installer ließ sich nicht übersetzen'; exit 1 }
 
 Get-ChildItem (Join-Path $dist 'SnitchBox.exe'), (Join-Path $dist 'SnitchBoxStart.exe'), $setup, $sa | Format-Table Name, Length -AutoSize
-Write-Host "Erstellt: SnitchBox für Windows $Version (Build $Build) → dist\SnitchBox.exe (braucht .NET 10 Desktop Runtime) mit Starter dist\SnitchBoxStart.exe, dist\SnitchBox-Setup.exe (Installer), dist\SnitchBox-Standalone\ (ohne .NET)"
+$to = Split-Path $dist -Leaf
+Write-Host "Erstellt: SnitchBox für Windows $Version (Build $Build) → $to\SnitchBox.exe (braucht .NET 10 Desktop Runtime) mit Starter $to\SnitchBoxStart.exe, $to\SnitchBox-Setup.exe (Installer), $to\SnitchBox-Standalone\ (ohne .NET)"

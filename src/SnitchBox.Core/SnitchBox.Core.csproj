@@ -6,6 +6,8 @@
     <RootNamespace>SnitchBox.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="SnitchBox.Tests" />
+    <InternalsVisibleTo Include="SnitchBox.UiTests" />
     <!-- Übersetzungen (englischer Text → Übersetzung), nur die zweibuchstabigen Sprachdateien; _source.json ist die Vorlage. -->
     <EmbeddedResource Include="Lang\??.json" LogicalName="Lang.%(Filename).json" />
     <!-- Weltkarte für die Routenverfolgung (Natural Earth, gemeinfrei; erzeugt von scripts/make_worldmap.py). -->

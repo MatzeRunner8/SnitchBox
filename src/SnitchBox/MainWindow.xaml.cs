@@ -19,7 +19,8 @@ namespace SnitchBox;
 
 internal static class Ui
 {
-    /// <summary>Eine Spalte einer GridView füllt den Platz, den die übrigen (festen) Spalten lassen.</summary>
+    /// <summary>Eine Spalte einer GridView füllt den Platz, den die übrigen (festen) Spalten lassen. Bleibt weniger als
+    /// <paramref name="minimum"/> (kleines Fenster), rollt die Liste waagerecht – sonst wären die letzten Spalten unerreichbar.</summary>
     public static void FitColumn(ListView list, int flexible, double minimum)
     {
         void Apply()
@@ -29,10 +30,42 @@ internal static class Ui
             for (var i = 0; i < view.Columns.Count; i++)
                 if (i != flexible) others += view.Columns[i].ActualWidth > 0 ? view.Columns[i].ActualWidth : view.Columns[i].Width;
             // 36: Platz für die senkrechte Rollleiste und den Innenrand der Liste.
-            view.Columns[flexible].Width = Math.Max(minimum, list.ActualWidth - others - 36);
+            var rest = list.ActualWidth - others - 36;
+            view.Columns[flexible].Width = Math.Max(minimum, rest);
+            var scrolls = rest < minimum;
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, scrolls ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+            list.Padding = new Thickness(0, 0, 0, scrolls ? ScrollBarSize : 0); // Windows 11 legt die Rollleiste über den Inhalt
         }
         list.SizeChanged += (_, _) => Apply();
         list.Loaded += (_, _) => Apply();
+    }
+
+    private const double ScrollBarSize = 14;
+
+    /// <summary>Der Inhalt füllt die Seite. Ist sie niedriger als <paramref name="minimum"/> (kleiner Bildschirm), rollt sie als Ganzes, statt
+    /// Teile abzuschneiden. Mit <paramref name="fixedHeight"/> bekommt der Inhalt eine feste Höhe – nötig für lange Listen, die sonst jede Zeile
+    /// auf einmal aufbauten.</summary>
+    public static void FillPage(ScrollViewer page, FrameworkElement content, double minimum, bool fixedHeight)
+    {
+        if (fixedHeight) content.Height = minimum; // schon vor der ersten Anordnung, sonst baute die Liste dabei einmal alle Zeilen auf
+        page.SizeChanged += (_, _) =>
+        {
+            var height = Math.Max(minimum, page.ActualHeight - content.Margin.Top - content.Margin.Bottom);
+            if (fixedHeight) content.Height = height;
+            else content.MinHeight = height;
+        };
+        // Platz für die Rollleiste der Seite, sonst läge sie auf der Rollleiste der Liste darin.
+        page.ScrollChanged += (_, _) => page.Padding = new Thickness(0, 0, page.ScrollableHeight > 0 ? ScrollBarSize : 0, 0);
+        page.PreviewMouseWheel += (_, e) =>
+        {
+            // Eine Liste verschluckt das Mausrad auch dann, wenn sie selbst nichts zu rollen hat; dann rollt die Seite.
+            var at = e.OriginalSource as DependencyObject;
+            for (; at != null && at != page; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+                if (at is MapView || (at is ScrollViewer inner && (e.Delta > 0 ? inner.VerticalOffset > 0 : inner.VerticalOffset < inner.ScrollableHeight))) return;
+            if (at == null || page.ScrollableHeight <= 0) return; // aufgeklappte Auswahl oder nichts zu rollen
+            page.ScrollToVerticalOffset(page.VerticalOffset - e.Delta);
+            e.Handled = true;
+        };
     }
 
     private static SolidColorBrush B(byte r, byte g, byte b)
@@ -193,7 +226,12 @@ internal sealed class RuleRow(Rule rule)
         : Rule.Process;
     public ImageSource Icon => Ui.IconFor(Rule.Process, true);
     public string Description => (Rule.HighPriority ? "❗ " : "") + Rule.Describe();
-    public string? Notes => Rule.Notes.Length > 0 ? Rule.Notes : null;
+    /// <summary>Tooltips nennen zuerst den vollen Text: In einem kleinen Fenster sind die Spalten schmal.</summary>
+    public string ProcessTip => ProcessName + "\n" + ProcessPath;
+    public string DescriptionTip => Description + (Rule.Notes.Length > 0 ? "\n" + Rule.Notes : "")
+        + (Yields ? "\n" + Loc.T("Eine andere Regel geht dieser vor, wo und solange beide gelten.", "Another rule takes precedence over this one wherever and as long as both apply.") : "");
+    /// <summary>Tritt gerade hinter eine andere Regel zurück (<see cref="Rule.YieldsTo"/>).</summary>
+    public bool Yields { get; init; }
     public string Lifetime => Rule.Factory ? Loc.T("Werksregel", "Factory Rule") : Rule.DescribeLifetime();
     public string Profile => Rule.Profile ?? "";
 }
@@ -266,8 +304,21 @@ internal sealed class ConnectionRow(ConnectionRecord record) : INotifyPropertyCh
     public string Reason => r.Reason;
 }
 
-internal sealed class BlocklistRow(Blocklist list)
+internal sealed class BlocklistRow(Blocklist list) : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private string? _shown;
+
+    /// <summary>Treffer und Aktualisierungen im Hintergrund zeigen (jede Sekunde, solange die Ansicht offen ist); true, wenn sich etwas geändert hat.</summary>
+    public bool Refresh()
+    {
+        var now = string.Join("|", Hits, HitsTip, Updated, UpdatedTip, Count);
+        if (now == _shown) return false;
+        _shown = now;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null)); // alle Spalten
+        return true;
+    }
+
     public Blocklist List { get; } = list;
     public bool Enabled
     {
@@ -275,8 +326,19 @@ internal sealed class BlocklistRow(Blocklist list)
         set { if (value != List.Enabled) App.Engine.Mutate(_ => List.Enabled = value); }
     }
     public string Name => List.Name.Length > 0 ? List.Name : List.Url;
-    public string Count => List.Count.ToString("N0");
-    public string Updated => List.Updated?.ToString("g", DailyChart.CultureFor()) ?? (List.Url.Length == 0 ? Loc.T("Importiert", "Imported") : Loc.T("Noch nie", "Never"));
+    public string Count => (CountWarn ? "⚠ " : "") + List.Count.ToString("N0");
+    public bool CountWarn => List is { Enabled: true, Count: 0, IsUpdating: false };
+    // Regeln in einem abonnierten Dokument gelten nicht – das soll nicht verborgen bleiben.
+    public string CountTip => CountWarn ? Loc.T("Die Liste ist leer und sperrt nichts.", "The list is empty and blocks nothing.")
+        : List.SkippedRules > 0
+            ? Loc.F("Unter der Adresse stehen außerdem {0} Regeln. Ein Abonnement übernimmt nur die Einträge; Regeln kommen über „Importieren …“ in die Regelliste.",
+                    "The address also contains {0} rules. A subscription only takes the entries; use “Import…” to add rules to the rule list.", List.SkippedRules)
+        : Count;
+    public string Updated => (UpdateFailed ? "⚠ " : "")
+        + (List.Updated?.ToString("g", DailyChart.CultureFor()) ?? (List.Url.Length == 0 ? Loc.T("Importiert", "Imported") : Loc.T("Noch nie", "Never")));
+    public bool UpdateFailed => List.UpdateError != null;
+    public string UpdatedTip => List.UpdateError is { } error
+        ? Loc.F("Die letzte Aktualisierung ist fehlgeschlagen, der bisherige Stand gilt weiter:\n{0}", "The last update failed; the previous version still applies:\n{0}", error) : Updated;
     public string Url => List.Url;
     // Stand laut Kopf der Liste; über ein Jahr alt = vermutlich nicht mehr gepflegt.
     public string Source => List.SourceDate is { } d ? (List.Outdated(DateTime.Now) ? "⚠ " : "") + d.ToString("d", DailyChart.CultureFor()) : "–";
@@ -337,11 +399,12 @@ public partial class MainWindow : Window
         _loading = false;
 
         ProcessList.ItemsSource = _processRows;
-        // Je Liste füllt eine Spalte den übrigen Platz; so braucht keine Liste eine waagerechte Rollleiste
-        // (die legte sich unter Windows 11 quer über die letzte Zeile).
+        // Je Liste füllt eine Spalte den übrigen Platz; eine waagerechte Rollleiste erscheint nur im kleinen Fenster.
         Ui.FitColumn(RulesList, 3, 220);
         Ui.FitColumn(ConnectionList, 2, 160);
         Ui.FitColumn(BlocklistList, 6, 200);
+        Ui.FillPage(MonitorPage, MonitorContent, 330, fixedHeight: true);
+        Ui.FillPage(BlocklistPage, BlocklistContent, 0, fixedHeight: false);
         // Netzwerkmonitor: Karte oder Liste, Rate oder Tage (gemerkt); Doppelklick auf ein Land sucht danach in der Liste.
         var (showMap, showDays) = App.Engine.Read(s => (s.Settings.MonitorMap, s.Settings.MonitorDays));
         MapToggle.IsChecked = showMap;
@@ -410,6 +473,7 @@ public partial class MainWindow : Window
                 : Loc.T("Filter aktiv", "Filter active");
         else
             StatusText.Text = App.Service.Error ?? Loc.T("Treiber läuft nicht", "Driver not running");
+        StatusText.ToolTip = StatusText.Text; // ein langer Fehlertext passt nicht in das Schild
         // Grün: geschützt. Rot: es wird nicht gefiltert (Filter aus oder Treiber fehlt). Orange nur im Demo-Modus.
         StatusPill.Background = App.DemoMode ? Ui.Ask : App.Service.Running && s.FilterEnabled ? (s.Mode == OperationMode.BlockInternet ? Ui.Block : Ui.Allow) : Ui.Deny;
         // Auf der Taskleiste wie im Infobereich: rotes Schild, solange nicht gefiltert wird.
@@ -479,9 +543,10 @@ public partial class MainWindow : Window
                                      || r.Notes.Contains(search, StringComparison.OrdinalIgnoreCase));
         // Gruppiert: erst nach Gruppe (KI, Browser … Windows, Andere), darin wie bisher eigene vor Werksregeln, dann nach Name.
         var grouped = App.Engine.Read(s => s.Settings.GroupLists);
+        var active = all.Where(r => r.Enabled).Select(r => r.Id).ToHashSet();
         var rows = rules.Select(r => (Rule: r, Group: grouped ? ProcessGroups.Of(r.Process, r.Service, emptyMeansAll: true) : ProcessGroup.AllPrograms))
             .OrderBy(x => x.Group).ThenBy(x => x.Rule.Factory).ThenBy(x => x.Rule.ProcessName, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.Rule.Created)
-            .Select(x => new RuleRow(x.Rule) { Group = grouped ? ProcessGroups.Title(x.Group) : "" }).ToList();
+            .Select(x => new RuleRow(x.Rule) { Group = grouped ? ProcessGroups.Title(x.Group) : "", Yields = x.Rule.YieldsTo?.Any(active.Contains) == true }).ToList();
         RulesList.ItemsSource = rows;
         ApplyGrouping(RulesList, grouped);
         foreach (var row in rows.Where(r => selected.Contains(r.Rule.Id))) RulesList.SelectedItems.Add(row);
@@ -536,36 +601,20 @@ public partial class MainWindow : Window
         }
         var dialog = new RuleEditorWindow(rule, isNew) { Owner = this };
         if (dialog.ShowDialog() != true) return null;
-        var result = dialog.Result;
-        var gone = false;
-        App.Engine.Mutate(s =>
-        {
-            var i = s.Rules.FindIndex(r => r.Id == result.Id);
-            if (i >= 0) s.Rules[i] = result;
-            // Während der Bearbeitung abgelaufen und weggeräumt (Frist vorbei oder Programm beendet): nicht mit der alten,
-            // ungültigen Frist wieder anlegen.
-            else if (!isNew && (result.Lifetime == LifetimeKind.UntilQuit || (result.Lifetime == LifetimeKind.Timed && result.Expires <= DateTime.Now))) gone = true;
-            else s.Rules.Add(result);
-            // Eine andere eigene Regel für genau dieselben Verbindungen ist ein Doppel oder ein Widerspruch: Bei Gleichstand
-            // gewinnt „Verbieten“, ein „Erlauben“ für eine schon verbotene Verbindung bliebe also wirkungslos. Die neue ersetzt sie.
-            if (gone) return;
-            s.Rules.RemoveAll(r => r.Id != result.Id && !r.Factory && r.SameScope(result));
-            // Neue Regel: in eine gleichartige einfügen (nur andere Gegenstelle). Danach entfallen Regeln, die sie überflüssig macht.
-            if (isNew) result = RuleCleanup.Absorb(s.Rules, result);
-            else
-            {
-                var all = s.Rules.ToList();
-                s.Rules.RemoveAll(n => RuleCleanup.MakesRedundant(result, n, all));
-            }
-        });
-        if (gone)
+        PlacedRule? placed = null;
+        App.Engine.Mutate(s => placed = RuleCleanup.Place(s.Rules, dialog.Result, isNew, DateTime.Now));
+        if (placed == null)
         {
             MessageBox.Show(this, Loc.T("Die Regel ist während der Bearbeitung abgelaufen und wurde entfernt; deine Änderungen wurden nicht übernommen. Lege sie bei Bedarf über „Neue Regel“ wieder an.",
                                         "The rule expired while you were editing it and was removed; your changes were not applied. Create it again via “New Rule” if needed."),
                 App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return null;
         }
-        return result;
+        if (placed.PresetYields)
+            MessageBox.Show(this, Loc.T("Ein Regelpaket („Windows-Telemetrie sperren“ oder „Fehlerberichte sperren“) enthält eine Regel für genau dieselben Verbindungen. Deine Regel geht ihr vor. Läuft deine ab oder schaltest du sie ab, gilt wieder das Regelpaket.",
+                                        "A rule package (“Block Windows telemetry” or “Block error reports”) contains a rule for exactly the same connections. Your rule takes precedence. If it expires or you switch it off, the rule package applies again."),
+                App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+        return placed.Rule;
     }
 
     /// <summary>Regeln aufräumen: zeigt, was sich ändert, und wendet es nach Bestätigung an. Ob ein Programm noch existiert,
@@ -642,19 +691,21 @@ public partial class MainWindow : Window
             var doc = LsRules.Parse(File.ReadAllText(dialog.FileName));
             if (doc.Rules.Count == 0 && doc.Count == 0) throw new InvalidDataException(Loc.T("Die Datei enthält keine Regeln.", "The file contains no rules."));
             var name = doc.Name.Length > 0 ? doc.Name : Path.GetFileNameWithoutExtension(dialog.FileName);
-            var list = doc.Count == 0 ? null : new Blocklist
-            {
-                Name = name, Domains = doc.Denied, Hosts = doc.DeniedHosts, Count = doc.Count, SourceDate = doc.SourceDate, Updated = DateTime.Now,
-            };
-            // Die Listendatei entsteht vor dem Eintragen und außerhalb der Sperre der Engine.
+            var list = doc.Count == 0 ? null : new Blocklist { Name = name };
+            list?.Take(doc);
+            // Die Listendatei entsteht vor dem Eintragen und außerhalb der Sperre der Engine; scheitert das, bleibt alles beim Alten.
             if (list != null) App.Engine.Store.SaveBlocklist(list);
+            LsRules.Adopted adopted = null!;
             App.Engine.Mutate(s =>
             {
-                s.Rules.AddRange(doc.Rules);
+                adopted = LsRules.Adopt(s, doc.Rules, Environment.GetFolderPath(Environment.SpecialFolder.Windows), DateTime.Now);
                 if (list != null) s.Blocklists.Add(list);
             });
-            MessageBox.Show(this, Loc.F("Importiert: {0} Regeln, {1} Blocklisten-Einträge.", "Imported: {0} rules, {1} blocklist entries.", doc.Rules.Count, doc.Count),
-                App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            var text = Loc.F("Importiert: {0} Regeln, {1} Blocklisten-Einträge.", "Imported: {0} rules, {1} blocklist entries.", adopted.Added, doc.Count);
+            if (adopted.Known > 0) text += "\n" + Loc.F("Schon vorhanden, nicht doppelt angelegt: {0}", "Already present, not added again: {0}", adopted.Known);
+            if (adopted.Expired > 0) text += "\n" + Loc.F("Abgelaufen, nicht übernommen: {0}", "Expired, not taken over: {0}", adopted.Expired);
+            if (adopted.Profiles.Count > 0) text += "\n" + Loc.F("Neu angelegte Profile: {0}", "New profiles created: {0}", string.Join(", ", adopted.Profiles));
+            MessageBox.Show(this, text, App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
@@ -665,9 +716,36 @@ public partial class MainWindow : Window
     private void ExportRules_Click(object sender, RoutedEventArgs e)
     {
         var selected = RulesList.SelectedItems.Cast<RuleRow>().Select(r => r.Rule).ToList();
-        var rules = selected.Count > 1 ? selected : App.Engine.Read(s => s.Rules.Where(r => !r.Factory).ToList());
-        if (rules.Count == 0) return;
-        var dialog = new SaveFileDialog { Title = Loc.T("Regeln exportieren", "Export Rules"), Filter = "Little Snitch Rules|*.lsrules", FileName = "SnitchBox.lsrules" };
+        var all = App.Engine.Read(s => s.Rules.ToList());
+        var own = LsRules.Choose([], all);
+        if (selected.Count > 0 && own.Any(r => selected.All(x => x.Id != r.Id)))
+        {
+            var answer = MessageBox.Show(this, Loc.F("Nur die ausgewählten Regeln exportieren?\n\nJa – nur die Auswahl ({0})\nNein – alle eigenen Regeln ({1})",
+                    "Export only the selected rules?\n\nYes – only the selection ({0})\nNo – all of your own rules ({1})", selected.Count, own.Count),
+                App.Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (answer == MessageBoxResult.Cancel) return;
+            if (answer == MessageBoxResult.No) selected = [];
+        }
+        var chosen = LsRules.Choose(selected, all);
+        var rules = chosen.Where(LsRules.Portable).ToList();
+        // Vor dem Speichern sagen, was fehlt und was andere Programme nicht übernehmen.
+        var notes = new List<string>();
+        if (rules.Count < chosen.Count)
+            notes.Add(Loc.F("Nicht dabei, weil nur bis zum Beenden eines Programms oder bis zum Neustart von Windows gültig: {0}",
+                "Left out because they only apply until a program quits or until Windows restarts: {0}", chosen.Count - rules.Count));
+        if (rules.Count(LsRules.HasOwnLimits) is > 0 and var limited)
+            notes.Add(Loc.F("Nur für einen Windows-Dienst, in einem Profil oder befristet gültig: {0}. SnitchBox übernimmt diese Angaben beim Import. Little Snitch und andere Programme kennen sie nicht, dort gälten die Regeln ohne diese Einschränkung.",
+                "Limited to a Windows service, a profile or a period of time: {0}. SnitchBox restores these limits on import. Little Snitch and other programs do not know them; there the rules would apply without these limits.", limited));
+        if (notes.Count > 0 || rules.Count == 0)
+        {
+            var text = Loc.F("Regeln im Export: {0}", "Rules in the export: {0}", rules.Count) + string.Concat(notes.Select(n => "\n\n" + n));
+            if (MessageBox.Show(this, text, App.Title, rules.Count == 0 ? MessageBoxButton.OK : MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK
+                || rules.Count == 0) return;
+        }
+        var dialog = new SaveFileDialog
+        {
+            Title = Loc.F("Regeln exportieren ({0})", "Export Rules ({0})", rules.Count), Filter = "Little Snitch Rules|*.lsrules", FileName = "SnitchBox.lsrules",
+        };
         if (dialog.ShowDialog(this) != true) return;
         try { File.WriteAllText(dialog.FileName, LsRules.Export("SnitchBox", rules)); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, App.Title, MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -679,6 +757,11 @@ public partial class MainWindow : Window
     /// sonst zählte jede Taste der Suche als eigene Sekunde in der Rate.</summary>
     private void Tick()
     {
+        if (Tabs.SelectedItem == BlocklistTab && BlocklistList.ItemsSource is List<BlocklistRow> lists)
+        {
+            if (lists.Count(r => r.Refresh()) > 0) ShowBlocklistWarnings(lists.Select(r => r.List));
+            return;
+        }
         if (Tabs.SelectedIndex != 1) return;
         if (DaysToggle.IsChecked == true) { if (App.Engine.Daily.Version != _dailyVersion) UpdateDayChart(); }
         else DrawChart();
@@ -1039,11 +1122,12 @@ public partial class MainWindow : Window
     private void UpdateMonitorMap(IEnumerable<ConnectionRecord> rows)
     {
         var geo = GeoData.Current;
+        // Ohne Ländertabelle nur der Hinweis: Knöpfe und Fußzeile lägen in einem kleinen Fenster darüber und haben noch nichts zu tun.
         MonitorMapEmpty.Visibility = geo == null ? Visibility.Visible : Visibility.Collapsed;
+        MonitorMapTools.Visibility = MonitorMapFooter.Visibility = geo == null ? Visibility.Collapsed : Visibility.Visible;
         if (geo == null)
         {
             MonitorMap.SetRoutes([], []);
-            MonitorMapInfo.Text = Loc.T("Keine Ländertabelle", "No country table");
             return;
         }
         var map = WorldMap.Default;
@@ -1218,19 +1302,44 @@ public partial class MainWindow : Window
         TelemetryBox.IsChecked = telemetry;
         ErrorReportsBox.IsChecked = errorReports;
         ErrorReportsBox.IsEnabled = telemetry || errorReports;
-        // Warnungen: Liste sperrt Windows Update bzw. Virenschutz, Liste wird nicht mehr gepflegt.
+        ShowBlocklistWarnings(lists);
+    }
+
+    /// <summary>Unter der Liste: Warnungen (sperrt Windows Update bzw. Virenschutz, ist leer, wird nicht mehr gepflegt) und der Hinweis auf
+    /// Listen im alten Format.</summary>
+    private void ShowBlocklistWarnings(IEnumerable<Blocklist> all)
+    {
+        var lists = all.ToList();
         var now = DateTime.Now;
         var warnings = new List<string>();
         foreach (var b in lists.Where(b => b.Enabled && b.SystemHit != null && b.SystemHitTime > now.AddDays(-7)))
             warnings.Add(Loc.F("⚠ „{0}“ hat {1} gesperrt ({2}, {3}). Erlaube den Host mit einer Regel (Netzwerkmonitor: Zeile wählen, „Erlauben“) oder schalte die Liste ab.",
                 "⚠ “{0}” blocked {1} ({2}, {3}). Allow the host with a rule (Network Monitor: pick the row, “Allow”) or turn the list off.",
                 b.Name, b.SystemHit, b.SystemHitHost ?? "", b.SystemHitTime!.Value.ToString("g", DailyChart.CultureFor())));
+        foreach (var b in lists.Where(b => b is { Enabled: true, Count: 0, IsUpdating: false }))
+            warnings.Add(b.Url.Length > 0
+                ? Loc.F("⚠ „{0}“ ist leer und sperrt nichts – „Jetzt aktualisieren“ lädt die Liste neu.", "⚠ “{0}” is empty and blocks nothing – “Update Now” loads the list again.", b.Name)
+                : Loc.F("⚠ „{0}“ ist leer und sperrt nichts – importiere die Datei neu.", "⚠ “{0}” is empty and blocks nothing – import the file again.", b.Name));
         foreach (var b in lists.Where(b => b.Enabled && b.Outdated(now)))
             warnings.Add(Loc.F("⚠ „{0}“ wurde seit {1} nicht mehr aktualisiert – besser eine gepflegte Liste abonnieren (Vorschläge oben).",
                 "⚠ “{0}” has not been updated since {1} – better subscribe to a maintained list (suggestions above).",
                 b.Name, b.SourceDate!.Value.ToString("d", DailyChart.CultureFor())));
         BlocklistWarning.Text = string.Join("\n", warnings);
         BlocklistWarning.Visibility = warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var hints = lists.Where(b => b is { Enabled: true, OldFormat: true, IsUpdating: false }).Select(b => b.Url.Length > 0
+            ? Loc.F("„{0}“ stammt aus einer älteren SnitchBox-Version: Jeder Eintrag sperrt auch alle Subdomains, selbst wo die Liste nur genaue Hosts nennt. „Jetzt aktualisieren“ behebt das.",
+                "“{0}” comes from an older SnitchBox version: every entry also blocks all subdomains, even where the list names exact hosts only. “Update Now” fixes this.", b.Name)
+            : Loc.F("„{0}“ wurde mit einer älteren SnitchBox-Version importiert: Jeder Eintrag sperrt auch alle Subdomains, selbst wo die Datei nur genaue Hosts nennt. Importiere die Datei neu und entferne dann diese Liste.",
+                "“{0}” was imported with an older SnitchBox version: every entry also blocks all subdomains, even where the file names exact hosts only. Import the file again and then remove this list.", b.Name)).ToList();
+        BlocklistHint.Text = string.Join("\n", hints);
+        BlocklistHint.Visibility = hints.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Zeile unter der Liste: Fortschritt und Ergebnis (null = nichts zu melden).</summary>
+    private void ShowBlocklistStatus(string? text)
+    {
+        BlocklistStatus.Text = text ?? "";
+        BlocklistStatus.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void Telemetry_Click(object sender, RoutedEventArgs e)
@@ -1261,13 +1370,14 @@ public partial class MainWindow : Window
             return;
         }
         var list = new Blocklist { Name = name, Url = url };
-        BlocklistInfo.Text = Loc.T("Liste wird geladen …", "Loading list…");
+        ShowBlocklistStatus(Loc.T("Liste wird geladen …", "Loading list…"));
         App.Engine.Mutate(s => s.Blocklists.Add(list));
         var error = await BlocklistUpdater.UpdateAsync(App.Engine, list);
-        BlocklistInfo.Text = "";
+        ShowBlocklistStatus(null);
         if (error == null)
         {
             BlocklistUrlBox.Text = "";
+            if (list.SkippedRules > 0) ShowBlocklistStatus(new BlocklistRow(list).CountTip);
             return;
         }
         App.Engine.Mutate(s => s.Blocklists.Remove(list));
@@ -1278,11 +1388,12 @@ public partial class MainWindow : Window
     {
         var lists = App.Engine.Read(s => s.Blocklists.Where(b => b.Url.Length > 0).ToList());
         if (lists.Count == 0) return;
-        BlocklistInfo.Text = Loc.T("Listen werden aktualisiert …", "Updating lists…");
+        ShowBlocklistStatus(Loc.T("Listen werden aktualisiert …", "Updating lists…"));
         var errors = new List<string>();
         foreach (var l in lists)
             if (await BlocklistUpdater.UpdateAsync(App.Engine, l) is { } err) errors.Add($"{l.Name}: {err}");
-        BlocklistInfo.Text = errors.Count == 0 ? Loc.T("Alle Listen sind aktuell.", "All lists are up to date.") : string.Join("\n", errors);
+        ShowBlocklistStatus(errors.Count == 0 ? Loc.T("Alle Listen sind aktuell.", "All lists are up to date.") : string.Join("\n", errors));
+        ReloadBlocklists(); // ein Fehler ändert keine Regel und zeichnet die Liste deshalb nicht von selbst neu
     }
 
     private void BlocklistRemove_Click(object sender, RoutedEventArgs e)
@@ -1381,7 +1492,7 @@ public partial class MainWindow : Window
     {
         if (_loading || LanguageBox.SelectedIndex < 0) return;
         var code = LanguageBox.SelectedIndex == 0 ? null : Loc.Languages[LanguageBox.SelectedIndex - 1].Code;
-        App.Engine.Mutate(s => s.Settings.Language = code);
+        App.Engine.SaveUiSetting(s => s.Language = code);
         var target = code ?? Loc.WindowsLanguage;
         if (target == Loc.Language) return;
         Loc.Language = target;
@@ -1404,15 +1515,21 @@ public partial class MainWindow : Window
     private void AutoUpdate_Click(object sender, RoutedEventArgs e)
     {
         var on = AutoUpdateBox.IsChecked == true;
-        App.Engine.Mutate(s => s.Settings.BlocklistAutoUpdate = on);
+        App.Engine.SaveUiSetting(s => s.BlocklistAutoUpdate = on);
     }
 
     private void HistoryDays_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || HistoryDaysBox.SelectedItem is not ComboBoxItem { Tag: int days }) return;
         if (App.Engine.Read(s => s.Settings.HistoryDays) == days) return;
-        App.Engine.Mutate(s => s.Settings.HistoryDays = days);
-        if (days == 0) App.DeleteHistory(); // nichts mehr aufheben
+        App.Engine.SaveUiSetting(s => s.HistoryDays = days);
+        if (days == 0)
+        {
+            // Nichts mehr aufheben: Auch was aus früheren Sitzungen schon geladen ist, muss weg – sonst stünde es unter „seit dem Start“ und
+            // käme beim Wiedereinschalten zurück in die Datei.
+            App.Engine.ForgetEarlierSessions();
+            App.DeleteHistory();
+        }
         else App.SaveHistory(background: true, force: true); // auf die neue Dauer kürzen und sichern
         _historyVersion = -1;
         _dailyVersion = -1;
@@ -1421,7 +1538,8 @@ public partial class MainWindow : Window
     private void GroupLists_Click(object sender, RoutedEventArgs e)
     {
         var on = GroupListsBox.IsChecked == true;
-        App.Engine.Mutate(s => s.Settings.GroupLists = on); // baut auch die Regelliste neu auf (RulesChanged)
+        App.Engine.SaveUiSetting(s => s.GroupLists = on);
+        ReloadRules();
         _historyVersion = -1; // die Programmliste beim nächsten Takt neu ordnen
     }
 
@@ -1593,10 +1711,11 @@ public partial class MainWindow : Window
         var connected = App.NetworkWatcher?.Current ?? [];
         string? switchedTo = null;
         var switched = false;
-        App.Engine.Mutate(s =>
+        App.Engine.ChangeSettings(s =>
         {
-            switched = NetworkProfiles.ChangeBindings(connected, s.Settings, change);
-            switchedTo = s.Settings.ActiveProfile;
+            switched = NetworkProfiles.ChangeBindings(connected, s, change);
+            switchedTo = s.ActiveProfile;
+            return switched;
         });
         if (switched) Log.Write($"Profil je Netzwerk: „{switchedTo ?? "Kein Profil"}“ nach geänderter Zuordnung");
     }
@@ -1627,12 +1746,17 @@ public partial class MainWindow : Window
 
     private void RestartFilter_Click(object sender, RoutedEventArgs e)
     {
-        if (App.DemoMode) return;
+        if (App.DemoMode || Application.Current is not App app) return;
         App.Service.Stop();
-        App.Service.Start();
+        app.StartFilter();
+        app.ShowFilterState(); // läuft der Treiber danach nicht, wird das Symbol rot
+    }
+
+    /// <summary>Kopfzeile und Einstellungen: läuft der Filter?</summary>
+    internal void ReloadFilterState()
+    {
         ReloadHeader();
         ReloadSettings();
-        (Application.Current as App)?.RefreshTray(); // läuft der Treiber danach nicht, wird das Symbol rot
     }
 
     private void OpenLog_Click(object sender, RoutedEventArgs e)

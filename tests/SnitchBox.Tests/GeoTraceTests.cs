@@ -1,5 +1,6 @@
 // Tests der Routenverfolgung (Build 40): Ablauf mit nachgebildetem Netzweg, Länder-Datenbank im MaxMind-Format (mit eigenem
 // Schreiber, auch absichtlich kaputt), Adressbereiche, eingebettete Weltkarte, Projektion und Großkreis.
+using System.IO;
 using System.Net;
 using System.Text;
 using SnitchBox.Core;
@@ -125,6 +126,13 @@ static class GeoTraceTests
         Str(o, "binary_format_major_version"); UInt(o, 5, 2);
         Str(o, "build_epoch"); UInt(o, 9, 1_793_501_259);
         return o.ToArray();
+    }
+
+    /// <summary>Eine kleine Ländertabelle für die Karten (Prüfungen der Oberfläche).</summary>
+    internal static byte[] Countries(params (string Net, string Code)[] nets)
+    {
+        var data = new List<byte>();
+        return Build(24, 6, data, nets.Select(n => (n.Net, Country(data, n.Code, n.Code))).ToArray());
     }
 
     static byte[] Sample(int recordSize, out List<byte> data)
@@ -447,7 +455,7 @@ static class GeoTraceTests
         /// <summary>Ziel → Hop, an dem es antwortet (0 = nie, dann antworten Router bis Hop 4).</summary>
         public readonly Dictionary<IPAddress, int> DestHop = [];
         public readonly List<(IPAddress Target, int Ttl)> Sent = [];
-        public int Delay, DelayFirst, InFlight, MaxTargetsInFlight;
+        public int Delay, DelayFirst, MaxTargetsInFlight;
         /// <summary>Der erste Router antwortet nicht (Firewall, die keine „TTL abgelaufen“ schickt).</summary>
         public bool SilentGateway;
         /// <summary>Adressen, auf die der erste Router selbst antwortet (seine WAN-Adresse).</summary>
@@ -564,7 +572,7 @@ static class GeoTraceTests
         var now = DateTime.Now;
         ConnectionRecord Rec(string ip, string host, int count, int ageSeconds) => new()
         {
-            ProcessPath = @"C:\Program Files\Claude\claude.exe", Host = host, Remote = IpKey.From(IPAddress.Parse(ip)), Port = 443,
+            ProcessPath = @"C:\Program Files\Claude\claude.exe", Host = host, Template = new Connection { Remote = IpKey.From(IPAddress.Parse(ip)) }, Port = 443,
             Protocol = Proto.Tcp, Direction = Direction.Outgoing, Count = count, LastSeen = now.AddSeconds(-ageSeconds),
         };
         var records = new List<ConnectionRecord>

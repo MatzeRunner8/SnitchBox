@@ -7,9 +7,10 @@ namespace SnitchBox.Core;
 /// derselben Adresse (dann steht er in <see cref="Reason"/>, sonst sähe etwa „www.google.com – Verbieten zu Domain gstatic.com“ rätselhaft aus).
 /// <paramref name="Alias"/>: die Blockliste griff über das Ziel eines DNS-Alias (CNAME), etwa ein Tracker hinter einer Subdomain der Seite.
 /// <paramref name="Overridden"/>: eine Erlauben-Regel übergeht diese Blockliste. <paramref name="Protected"/>: die Blockliste sperrt Windows Update
-/// bzw. den Virenschutz (deren Name).</summary>
+/// bzw. den Virenschutz (deren Name). <paramref name="Until"/>: die früheste Frist unter allen passenden Regeln – bis dahin (ausschließlich)
+/// lässt sich das Urteil merken, danach kann es anders ausfallen; null = keine Frist.</summary>
 public readonly record struct Decision(RuleAction? Action, Rule? Rule, Blocklist? Blocklist, string? Name = null, bool Internet = false,
-    string? Alias = null, Blocklist? Overridden = null, string? Protected = null)
+    string? Alias = null, Blocklist? Overridden = null, string? Protected = null, DateTime? Until = null)
 {
     public string Reason => Internet ? Loc.T("Internet gesperrt", "Internet blocked") : (Rule != null ? Rule.Describe()
         : Blocklist != null ? Loc.T("Blockliste ", "Blocklist ") + Blocklist.Name
@@ -39,17 +40,26 @@ public sealed class RuleSet
             ? new Regex("^" + Regex.Escape(process).Replace(@"\*", @"[^\\/]*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             : null;
 
+    /// <summary>Eine Blockliste mit ihrem Stand beim Bauen. Eine Aktualisierung ersetzt die Mengen der Liste, diese hier bleiben: Nur so lässt
+    /// sich später sagen, was erst sie verbietet. <see cref="List"/> dient dem Namen und den Trefferzählern.</summary>
+    private readonly record struct ListState(Blocklist List, HashSet<string> Domains, HashSet<string> Hosts)
+    {
+        public bool Contains(string host) => Blocklist.Contains(host, Domains, Hosts);
+    }
+
     private readonly Compiled[] _rules;
-    private readonly Blocklist[] _blocklists;
+    private readonly ListState[] _blocklists;
     private readonly IReadOnlySet<IpKey>? _dnsServers;
 
     /// <summary>Betriebsart „Internet sperren“: jede Gegenstelle außerhalb des lokalen Netzes ist verboten, vor allen Regeln.</summary>
     public bool BlockInternet { get; }
 
     private readonly AddressRange[] _localPrefixes;
+    private readonly DateTime? _asOf;
 
-    private RuleSet(Compiled[] rules, Blocklist[] lists, IReadOnlySet<IpKey>? dnsServers, bool blockInternet, AddressRange[] localPrefixes)
+    private RuleSet(Compiled[] rules, ListState[] lists, IReadOnlySet<IpKey>? dnsServers, bool blockInternet, AddressRange[] localPrefixes, DateTime? asOf = null)
     {
+        _asOf = asOf;
         _rules = rules;
         _blocklists = lists;
         _dnsServers = dnsServers;
@@ -59,6 +69,18 @@ public sealed class RuleSet
 
     /// <summary>Ohne Regeln und ohne Sperre – als „vorher“, wenn der Filter gerade erst angeht (dann gilt alles jetzt Verbotene als neu).</summary>
     public static RuleSet Empty { get; } = new([], [], null, false, []);
+
+    /// <summary>Dieselben Regeln, aber immer so ausgewertet, als wäre es <paramref name="time"/>: der Stand vor dem Ablauf einer befristeten
+    /// Regel. Mit der wirklichen Uhrzeit hätte sie auch „vorher“ schon nicht mehr gegolten.</summary>
+    public RuleSet AsOf(DateTime time) => new(_rules, _blocklists, _dnsServers, BlockInternet, _localPrefixes, time);
+
+    /// <summary>Verbietet erst <paramref name="after"/> diese Verbindung, <paramref name="before"/> noch nicht? Solche bestehenden Verbindungen
+    /// trennt der Filter nach einer Regeländerung; schon vorher verbotene (vor dem Start aufgebaut) bleiben unberührt.</summary>
+    public static bool NewlyDenied(RuleSet before, RuleSet after, Connection conn, DateTime now, out Decision decision)
+    {
+        decision = after.Evaluate(conn, now);
+        return decision.Action == RuleAction.Deny && before.Evaluate(conn, now).Action != RuleAction.Deny;
+    }
 
     /// <summary>Ist die Gegenstelle durch „Internet sperren“ verboten? Lokal sind die privaten Bereiche (<see cref="AddressRange.LocalNet"/>)
     /// und die Netze der eigenen Adapter – etwa das globale IPv6-Präfix des Heimnetzes, über das NAS und Drucker erreichbar sind.</summary>
@@ -75,7 +97,8 @@ public sealed class RuleSet
     public static RuleSet Build(Store store, string bootId, IReadOnlySet<IpKey>? dnsServers = null, IReadOnlyList<AddressRange>? localPrefixes = null)
     {
         var list = new List<Compiled>();
-        foreach (var r in store.Rules)
+        // Jüngere Entscheidungen vor denen, die hinter sie zurücktreten: Evaluate geht die Regeln in dieser Reihenfolge durch.
+        foreach (var r in RuleCleanup.ByPrecedence(store.Rules, out _))
         {
             if (!r.Enabled) continue;
             if (r.Profile != null && r.Profile != store.Settings.ActiveProfile) continue;
@@ -92,7 +115,8 @@ public sealed class RuleSet
                 c.Names = r.Targets.Select(t => t.Trim().TrimEnd('.').ToLowerInvariant()).Where(t => t.Length > 0).ToArray();
             list.Add(c);
         }
-        return new RuleSet(list.ToArray(), store.Blocklists.Where(b => b.Enabled && (b.Domains.Count > 0 || b.Hosts.Count > 0)).ToArray(), dnsServers,
+        var lists = store.Blocklists.Where(b => b.Enabled && (b.Domains.Count > 0 || b.Hosts.Count > 0)).Select(b => new ListState(b, b.Domains, b.Hosts));
+        return new RuleSet(list.ToArray(), lists.ToArray(), dnsServers,
                            store.Settings.Mode == OperationMode.BlockInternet, localPrefixes?.ToArray() ?? []);
     }
 
@@ -175,31 +199,49 @@ public sealed class RuleSet
     /// Adresse gemeint ist.</summary>
     internal static bool NamesRemote(Rule r) => r.Remote is RemoteKind.Hosts or RemoteKind.Domains;
 
-    /// <summary>Über welche der Namen eine passende Host- oder Domain-Regel greift: Bit i für hosts[i] (die ersten 31). -1, wenn eine
-    /// Host-Regel die Adresse selbst nennt – dann hängt sie an keinem Namen.</summary>
-    private static int NameMask(Compiled c, string[] hosts, string remoteText)
+    /// <summary>Eine passende Regel und worüber sie greift. <paramref name="Names"/>: Bit i für hosts[i] (die ersten 31), 0 bei Regeln ohne
+    /// Namen. <paramref name="ByAddress"/>: eine Host-Regel nennt (auch) die Adresse selbst – dann hängt sie an keinem Namen.</summary>
+    private readonly record struct Match(Compiled C, int Names, bool ByAddress)
     {
+        public Rule Rule => C.Rule;
+        public int Score => RuleSet.Score(C.Rule, C.Ports);
+    }
+
+    private static Match MatchOf(Compiled c, string[] hosts, string remoteText)
+    {
+        if (!NamesRemote(c.Rule)) return new Match(c, 0, false);
         var mask = 0;
+        var byAddress = false;
         foreach (var n in c.Names)
         {
-            if (c.Rule.Remote == RemoteKind.Hosts && n == remoteText) return -1;
+            if (c.Rule.Remote == RemoteKind.Hosts && n == remoteText) byAddress = true;
             for (var i = 0; i < hosts.Length && i < 31; i++)
                 if (c.Rule.Remote == RemoteKind.Hosts ? hosts[i] == n : DomainMatches(hosts[i], n)) mask |= 1 << i;
         }
-        return mask;
+        return new Match(c, mask, byAddress);
     }
 
     /// <summary>Eine Adresse mit mehreren Namen (CDNs: Google liefert www.google.com und www.gstatic.com über dieselben Adressen aus) –
-    /// welcher Name gemeint ist, verrät der Verbindungsaufbau nicht. Ein Verbot, das nur über Namen greift, setzt dann aus, wenn eine
-    /// passende Erlauben-Regel mindestens gleichen Rangs (<see cref="OwnerRank"/>) einen anderen Namen dieser Adresse ausdrücklich nennt:
-    /// Sonst sperrte „gstatic.com verbieten“ auch das ausdrücklich erlaubte google.com. Allgemeine Erlauben-Regeln („jede Verbindung“)
-    /// heben ein Namens-Verbot nicht auf (wie bei Blocklisten); hohe Priorität und genauere Prozess- bzw. Dienstangaben gehen weiter vor.</summary>
-    private static bool Suspended(Compiled deny, int names, List<(Compiled C, int Names)> matched)
+    /// welcher Name gemeint ist, verrät der Verbindungsaufbau nicht. Ein Verbot, das nur über Namen greift, setzt dann aus, wenn ein anderer
+    /// Name dieser Adresse ausdrücklich erlaubt ist: Eine passende Erlauben-Regel mindestens gleichen Rangs (<see cref="OwnerRank"/>) nennt
+    /// ihn, und kein Verbot mit Vorrang nennt ihn ebenfalls. Sonst sperrte „gstatic.com verbieten“ auch das ausdrücklich erlaubte google.com.
+    /// Allgemeine Erlauben-Regeln („jede Verbindung“) heben ein Namens-Verbot nicht auf (wie bei Blocklisten); hohe Priorität und genauere
+    /// Prozess- bzw. Dienstangaben gehen weiter vor. Weil jeder Name für sich zählt, ist es gleich, ob mehrere Namen in einer Regel oder in
+    /// mehreren stehen – darauf baut das Zusammenfassen gleichartiger Regeln (<see cref="RuleCleanup.Mergeable"/>).</summary>
+    private static bool Suspended(Match deny, List<Match> matched)
     {
-        if (names <= 0) return false; // greift nicht über Namen (Adresse, jeder Server …): gilt für jeden Namen
+        if (deny.Names == 0 || deny.ByAddress) return false; // greift nicht über Namen (Adresse, jeder Server …): gilt für jeden Namen
         var rank = OwnerRank(deny.Rule);
-        foreach (var (c, other) in matched)
-            if (c.Rule.Action == RuleAction.Allow && other > 0 && (other & ~names) != 0 && OwnerRank(c.Rule) >= rank) return true;
+        foreach (var allow in matched)
+        {
+            if (allow.Rule.Action != RuleAction.Allow || OwnerRank(allow.Rule) < rank) continue;
+            var others = allow.Names & ~deny.Names;
+            if (others == 0) continue;
+            var score = allow.Score;
+            foreach (var d in matched)
+                if (d.Rule.Action == RuleAction.Deny && d.Names != 0 && d.Score > score) others &= ~d.Names;
+            if (others != 0) return true;
+        }
         return false;
     }
 
@@ -209,39 +251,56 @@ public sealed class RuleSet
         if (BlocksInternet(conn.Remote)) return new Decision(RuleAction.Deny, null, null, Internet: true);
         var hosts = conn.Hostnames.Count == 0 ? [] : conn.Hostnames.Select(h => h.ToLowerInvariant()).ToArray();
         var remoteText = conn.Remote.ToString();
+        DateTime? until = null;
+        now = _asOf ?? now;
+        var matched = new List<Match>();
+        foreach (var c in _rules)
+        {
+            if (!Matches(c, conn, hosts, remoteText, now)) continue;
+            if (c.Rule is { Lifetime: LifetimeKind.Timed, Expires: { } end } && (until == null || end < until)) until = end;
+            matched.Add(MatchOf(c, hosts, remoteText));
+        }
+        // Eine Regel tritt zurück, wo eine eigene greift, mit der sich der Nutzer später anders entschieden hat. Sie zählt dann für nichts mehr,
+        // auch nicht als Ausnahme von einer Blockliste. Tritt jene selbst zurück, hebt sie nichts auf.
+        if (matched.Exists(m => m.Rule.YieldsTo != null))
+        {
+            var valid = new HashSet<Guid>();
+            var all = matched;
+            matched = [];
+            foreach (var m in all)
+            {
+                if (m.Rule.YieldsTo?.Any(valid.Contains) == true) continue;
+                valid.Add(m.Rule.Id);
+                matched.Add(m);
+            }
+        }
         // Eine Blockliste sperrt, solange keine passende Erlauben-Regel ausdrücklich diese Gegenstelle nennt (Host, Domain,
         // Adresse) oder hohe Priorität hat. Allgemeine Erlauben-Regeln („jeder Server“, „lokales Netz“) überstimmen sie
         // nicht – sonst wäre jeder Browser, dem man „jede Verbindung“ erlaubt hat, von allen Blocklisten ausgenommen.
         var exempt = false;
-        // Passende Regeln; bei Host- und Domain-Regeln mit den Namen, über die sie greifen (siehe Suspended).
-        var matched = new List<(Compiled C, int Names)>();
-        foreach (var c in _rules)
+        Match? found = null;
+        var bestScore = -1;
+        foreach (var m in matched)
         {
-            if (!Matches(c, conn, hosts, remoteText, now)) continue;
             // „DNS-Server“ zählt nur als bestimmte Gegenstelle, wenn die Server bekannt sind (sonst passt sie auf jede Adresse).
-            if (c.Rule.Action == RuleAction.Allow && (c.Rule.HighPriority
-                || (c.Rule.Remote is not (RemoteKind.Any or RemoteKind.LocalNet) && !(c.Rule.Remote == RemoteKind.DnsServers && _dnsServers == null))))
+            if (m.Rule.Action == RuleAction.Allow && (m.Rule.HighPriority
+                || (m.Rule.Remote is not (RemoteKind.Any or RemoteKind.LocalNet) && !(m.Rule.Remote == RemoteKind.DnsServers && _dnsServers == null))))
                 exempt = true;
-            matched.Add((c, NamesRemote(c.Rule) ? NameMask(c, hosts, remoteText) : 0));
-        }
-        Compiled? best = null;
-        int bestScore = -1, bestNames = 0;
-        foreach (var (c, names) in matched)
-        {
-            if (hosts.Length > 1 && c.Rule.Action == RuleAction.Deny && Suspended(c, names, matched)) continue;
-            var s = Score(c.Rule, c.Ports);
-            if (s > bestScore) { best = c; bestScore = s; bestNames = names; }
+            if (hosts.Length > 1 && m.Rule.Action == RuleAction.Deny && Suspended(m, matched)) continue;
+            var s = m.Score;
+            if (s > bestScore) { found = m; bestScore = s; }
         }
 
-        var lists = conn.Direction == Direction.Outgoing && best?.Rule.Action != RuleAction.Deny && hosts.Length > 0 && _blocklists.Length > 0;
+        var lists = conn.Direction == Direction.Outgoing && found?.Rule.Action != RuleAction.Deny && hosts.Length > 0 && _blocklists.Length > 0;
         if (lists && !exempt && ListHit(hosts, conn.Aliases) is { } hit)
-            return new Decision(RuleAction.Deny, null, hit.List, hit.Index > 0 ? hosts[hit.Index] : null, Alias: hit.Alias, Protected: ProtectedComponent(conn));
-        if (best == null) return default;
+            return new Decision(RuleAction.Deny, null, hit.List, hit.Index > 0 ? hosts[hit.Index] : null, Alias: hit.Alias,
+                Protected: ProtectedComponent(conn), Until: until);
+        if (found is not { } best) return default;
         // Über einen anderen als den angezeigten (ersten) Namen gegriffen: diesen Namen nennen.
-        var via = bestNames > 0 && (bestNames & 1) == 0 ? hosts[System.Numerics.BitOperations.TrailingZeroCount(bestNames)] : null;
+        var via = best.Names != 0 && !best.ByAddress && (best.Names & 1) == 0 ? hosts[System.Numerics.BitOperations.TrailingZeroCount(best.Names)] : null;
         // Eine Erlauben-Regel geht einer Blockliste vor: das im Grund nennen – sonst bleibt rätselhaft, warum ein gelisteter Tracker durchkommt.
         var overridden = lists && exempt && best.Rule.Action == RuleAction.Allow ? ListHit(hosts, conn.Aliases)?.List : null;
-        return new Decision(best.Rule.Action, best.Rule, null, via, Overridden: overridden);
+        return new Decision(best.Rule.Action, best.Rule, null, via, Overridden: overridden, Until: until);
     }
 
     /// <summary>Die erste Blockliste, auf der einer der Namen steht (Index in <paramref name="hosts"/>) oder – bei Tarnung über einen DNS-Alias –
@@ -250,10 +309,10 @@ public sealed class RuleSet
     {
         foreach (var b in _blocklists)
             for (var i = 0; i < hosts.Length; i++)
-                if (b.Contains(hosts[i])) return (b, i, null);
+                if (b.Contains(hosts[i])) return (b.List, i, null);
         foreach (var b in _blocklists)
             foreach (var a in aliases)
-                if (b.Contains(a)) return (b, 0, a);
+                if (b.Contains(a)) return (b.List, 0, a);
         return null;
     }
 

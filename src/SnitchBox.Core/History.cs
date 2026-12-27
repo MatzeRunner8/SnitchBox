@@ -10,6 +10,8 @@ public sealed class DailyTraffic
     /// <summary>Höchstens so viele Programme je Tag (alles darüber zählt nicht mehr – schützt vor einer aufgeblähten Datei).</summary>
     public const int MaxPathsPerDay = 5000;
     private readonly Dictionary<DateOnly, Dictionary<string, (long Down, long Up)>> _days = [];
+    // Davon beim Start aus dem gespeicherten Verlauf geladen (DropRestored rechnet es wieder heraus).
+    private readonly Dictionary<DateOnly, Dictionary<string, (long Down, long Up)>> _restored = [];
     private readonly Lock _gate = new();
     public long Version { get; private set; }
 
@@ -18,16 +20,18 @@ public sealed class DailyTraffic
         lock (_gate)
         {
             var changed = false;
-            foreach (var (path, down, up) in interval)
-            {
-                if (down <= 0 && up <= 0) continue;
-                if (!_days.TryGetValue(day, out var paths)) _days[day] = paths = new Dictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
-                if (!paths.TryGetValue(path, out var sum) && paths.Count >= MaxPathsPerDay) continue;
-                paths[path] = (sum.Down + Math.Max(0, down), sum.Up + Math.Max(0, up));
-                changed = true;
-            }
+            foreach (var (path, down, up) in interval) changed |= Add(_days, day, path, down, up);
             if (changed) Version++;
         }
+    }
+
+    private static bool Add(Dictionary<DateOnly, Dictionary<string, (long Down, long Up)>> days, DateOnly day, string path, long down, long up)
+    {
+        if (down <= 0 && up <= 0) return false;
+        if (!days.TryGetValue(day, out var paths)) days[day] = paths = new Dictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
+        if (!paths.TryGetValue(path, out var sum) && paths.Count >= MaxPathsPerDay) return false;
+        paths[path] = (sum.Down + Math.Max(0, down), sum.Up + Math.Max(0, up));
+        return true;
     }
 
     /// <summary>Summen je Programm ab <paramref name="from"/> (einschließlich).</summary>
@@ -76,7 +80,11 @@ public sealed class DailyTraffic
         lock (_gate)
         {
             var old = _days.Keys.Where(d => d < keepFrom).ToList();
-            foreach (var d in old) _days.Remove(d);
+            foreach (var d in old)
+            {
+                _days.Remove(d);
+                _restored.Remove(d);
+            }
             if (old.Count > 0) Version++;
         }
     }
@@ -86,6 +94,30 @@ public sealed class DailyTraffic
         lock (_gate)
         {
             _days.Clear();
+            _restored.Clear();
+            Version++;
+        }
+    }
+
+    /// <summary>Vergessen, was <see cref="Restore"/> geladen hat (der Verlauf wurde ausgeschaltet); in dieser Sitzung Gezähltes bleibt, auch am
+    /// selben Tag.</summary>
+    public void DropRestored()
+    {
+        lock (_gate)
+        {
+            foreach (var (day, paths) in _restored)
+            {
+                var sums = _days[day];
+                foreach (var (path, v) in paths)
+                {
+                    var sum = sums[path];
+                    (long Down, long Up) rest = (Math.Max(0, sum.Down - v.Down), Math.Max(0, sum.Up - v.Up));
+                    if (rest == (0, 0)) sums.Remove(path);
+                    else sums[path] = rest;
+                }
+                if (sums.Count == 0) _days.Remove(day);
+            }
+            _restored.Clear();
             Version++;
         }
     }
@@ -102,12 +134,16 @@ public sealed class DailyTraffic
     /// <summary>Gespeicherte Tage übernehmen (unbrauchbare Einträge fallen weg); kommt ein Tag doppelt vor, wird addiert.</summary>
     public void Restore(IEnumerable<DailyEntry> entries, DateOnly keepFrom)
     {
-        foreach (var group in entries
-                     .Where(e => e is { Path: not null } && e.Path.Length <= HistoryFile.MaxText)
-                     .Select(e => (Ok: DateOnly.TryParseExact(e.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d), Day: d, e))
-                     .Where(x => x.Ok && x.Day >= keepFrom)
-                     .GroupBy(x => x.Day))
-            Add(group.Key, group.Select(x => (x.e.Path!, x.e.Down, x.e.Up)));
+        lock (_gate)
+        {
+            foreach (var e in entries)
+            {
+                if (e is not { Path: { Length: <= HistoryFile.MaxText } path }
+                    || !DateOnly.TryParseExact(e.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day < keepFrom) continue;
+                if (Add(_days, day, path, e.Down, e.Up)) Add(_restored, day, path, e.Down, e.Up);
+            }
+            Version++;
+        }
     }
 }
 
@@ -141,7 +177,7 @@ public sealed class HistoryEntry
     public int Pid { get; set; }
     /// <summary>Namen aus DNS-Antworten (höchstens sechs) – Regeln für Hosts und Domains prüfen alle.</summary>
     public List<string>? Hostnames { get; set; }
-    /// <summary>Ziele von DNS-Aliasen (höchstens acht) – für Blocklisten.</summary>
+    /// <summary>Ziele von DNS-Aliasen (höchstens acht je Name) – für Blocklisten.</summary>
     public List<string>? Aliases { get; set; }
     /// <summary>Datenmenge je Tag; die Summe über die aufgehobenen Tage ist die Datenmenge der Zeile.</summary>
     public List<DayVolume>? Days { get; set; }

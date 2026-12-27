@@ -129,6 +129,25 @@ public static class Log
     }
 }
 
+/// <summary>Liest einen Datenstrom, aber nie mehr als erlaubt (Downloads: die angegebene Länge kann fehlen oder falsch sein).</summary>
+public static class LimitedStream
+{
+    /// <summary>Der ganze Inhalt, zum Lesen bereit; null, wenn er größer ist als <paramref name="limit"/> Bytes.</summary>
+    public static async Task<MemoryStream?> ReadAsync(Stream source, long limit, CancellationToken cancel)
+    {
+        var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int n;
+        while ((n = await source.ReadAsync(chunk, cancel).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + n > limit) return null;
+            buffer.Write(chunk, 0, n);
+        }
+        buffer.Position = 0;
+        return buffer;
+    }
+}
+
 /// <summary>IP-Adresse als 128-Bit-Wert (IPv4 als ::ffff:a.b.c.d), ohne Speicheranforderung je Paket.</summary>
 public readonly record struct IpKey(ulong Hi, ulong Lo) : IComparable<IpKey>
 {
@@ -233,6 +252,13 @@ public sealed class PortSet
     /// <summary>Dieselben Ports, gleich in welcher Schreibweise („443, 80“ = „80,443“).</summary>
     public bool SameAs(PortSet o) =>
         _ranges.Distinct().Order().SequenceEqual(o._ranges.Distinct().Order());
+
+    /// <summary>Gehört ein Port zu beiden?</summary>
+    public bool Overlaps(PortSet o) => Any || o.Any || _ranges.Any(r => o._ranges.Any(x => r.From <= x.To && x.From <= r.To));
+
+    /// <summary>Gleich bei gleichen Ports (<see cref="SameAs"/>).</summary>
+    public override int GetHashCode() => _ranges.Distinct().Aggregate(0, (sum, r) => unchecked(sum + HashCode.Combine(r.From, r.To)));
+    public override bool Equals(object? o) => o is PortSet p && SameAs(p);
 
     public static bool TryParse(string? text, out PortSet set)
     {

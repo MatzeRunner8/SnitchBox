@@ -62,7 +62,8 @@ Der Filter wirkt nur, solange SnitchBox läuft; endet das Programm, läuft der V
 ## Bauen und ablegen
 
 - Windows: `powershell -ExecutionPolicy Bypass -File build-windows.ps1` · Mac: `./build-windows.sh` (zeichnet zusätzlich das Symbol neu).
-  Beide zählen BUILD_NUMBER hoch und führen vorher die Kern-Tests aus (`dotnet run --project tests/SnitchBox.Tests`).
+  Beide zählen BUILD_NUMBER hoch und führen vorher die Kern-Tests aus (`dotnet run --project tests/SnitchBox.Tests`), unter Windows auch die
+  der Oberfläche (`dotnet run --project tests/SnitchBox.UiTests`: echte Fenster auf einem unsichtbaren Desktop, ohne Treiber und mit eigenem Datenordner).
 - `dist/SnitchBox.exe` – eine Datei, braucht die „.NET Desktop Runtime“ 10 oder neuer (fehlt sie, bietet Windows den Download an). Empfohlen.
   Dazu `dist/SnitchBoxStart.exe`, der native Starter (gebaut mit dem C++-Compiler von Visual Studio, Arbeitslast „Desktopentwicklung mit C++“).
 - `dist/SnitchBox-Standalone/` – läuft ohne .NET-Installation; die WPF-Bibliotheken liegen neben der .exe.
@@ -76,7 +77,8 @@ Administratorrechten. Er
 - lädt bei Bedarf die .NET Desktop Runtime 10 von Microsoft (`aka.ms/dotnet/10.0/…`, neuester Patch) und installiert sie still – nur wenn
   die Datei gültig von Microsoft signiert ist; ohne Internet bietet er die Download-Seite an,
 - legt wahlweise Verknüpfungen im Startmenü und auf dem Desktop an, richtet den Autostart ein und startet SnitchBox,
-- beendet ein laufendes SnitchBox für die Aktualisierung und startet es danach wieder,
+- lädt und schreibt bei einer Aktualisierung erst alles Neue, während SnitchBox weiter filtert, beendet es dann nur für den Austausch und startet
+  es wieder; scheitert ein Schritt, gilt wieder der bisherige Stand, und die Meldung sagt, ob SnitchBox läuft,
 - trägt sich in „Apps“ ein; dort (oder mit dem Knopf „Deinstallieren“) wird SnitchBox wieder entfernt, auf Wunsch samt Regeln.
 
 Ohne Fenster (z. B. Softwareverteilung): `SnitchBox-Setup.exe /quiet` installiert mit Startmenü-Verknüpfung und Autostart,
@@ -103,6 +105,8 @@ SnitchBox stellt das bei jedem Start sicher: Fremde Einträge (von anderen Progr
 beiseitegeschoben, Verknüpfungen entfernt. Lässt sich der Ordner nicht absichern (z. B. weil ein anderes Programm Dateien darin offen hält),
 startet SnitchBox nicht und nennt den betroffenen Eintrag.
 Zurück zu Build 12: Build 13 stellt die Werksregeln um, was Build 12 nicht lesen kann; der vorherige Stand liegt in `config.json.vor-werksregeln-2`.
+Zurück zu Build 51 oder älter: Diese kennen Ausnahmen, hinter die eine andere Regel zurücktritt (siehe unten), nicht. Dort zählen beide Regeln gleich, meist
+gilt also wieder das Verbot – auch nach erneuter Aktualisierung, bis du die Ausnahme noch einmal sicherst.
 
 ## Verhalten, das man kennen sollte
 
@@ -118,6 +122,10 @@ Zurück zu Build 12: Build 13 stellt die Werksregeln um, was Build 12 nicht lese
 - Blocklisten sperren auch Programme, denen „jede Verbindung“ erlaubt ist. Vorrang haben nur Erlauben-Regeln mit hoher Priorität
   oder für genau diesen Host, diese Domain oder Adresse; der Grund im Netzwerkmonitor nennt dann die übergangene Liste
   („… – übergeht Blockliste …“).
+- Eine eigene Regel für genau dieselben Verbindungen geht der eines Regelpakets („Windows-Telemetrie sperren“) vor, solange sie gilt; läuft sie ab
+  oder schaltest du sie aus, gilt wieder das Paket. Genauso setzt „für zehn Minuten erlauben“ ein eigenes dauerhaftes Verbot nur für diese Zeit
+  aus. Fasst du eine solche Ausnahme später enger oder weiter, gilt sie, wo sie greift, und sonst die ältere Regel. Endet eine befristete Regel,
+  trennt SnitchBox bestehende TCP-Verbindungen, für die danach ein Verbot gilt.
 - Einträge aus hosts-Dateien (und „denied-remote-hosts“ in .lsrules) sperren genau diesen Hostnamen, Domains (Domainlisten, `||domain^`,
   „denied-remote-domains“) auch alle Subdomains – wie bei Little Snitch. Tarnt sich ein Tracker als Subdomain der Seite (DNS-Alias,
   CNAME auf eine gelistete Domain), sperrt die Liste auch ihn („… – über Alias …“); für eigene Regeln zählen Aliase nicht.

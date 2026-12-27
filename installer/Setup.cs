@@ -15,9 +15,11 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.AccessControl;
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -173,45 +175,92 @@ namespace SnitchBoxSetup
 
         public static void Install(Options o, Action<string, int> progress)
         {
-            var wasRunning = StopApp(progress);
-            if (DesktopRuntimeVersion() == null) InstallRuntime(progress);
-
-            progress(L.T("Kopiere SnitchBox …", "Copying SnitchBox …"), -1);
-            Directory.CreateDirectory(InstallDir); // erbt die Rechte von C:\Program Files: nur Administratoren dürfen schreiben
-            ReplaceFile(AppExe, s => CopyResource("SnitchBox.exe", s));
-            ReplaceFile(StarterExe, s => CopyResource("SnitchBoxStart.exe", s));
-            if (!SamePath(Self, SetupCopy)) ReplaceFile(SetupCopy, s => { using (var f = File.OpenRead(Self)) f.CopyTo(s); });
-
-            progress(L.T("Lege Verknüpfungen an …", "Creating shortcuts …"), -1);
-            SetShortcut(StartMenuLink, o.StartMenu);
-            SetShortcut(DesktopLink, o.Desktop);
-
-            progress(L.T("Richte den Autostart ein …", "Setting up autostart …"), -1);
-            if (o.Autostart) CreateTask(); else DeleteTask();
-            Register();
-
-            if ((o.Launch || wasRunning) && !IsSystem)
-            {
-                progress(L.T("Starte SnitchBox …", "Starting SnitchBox …"), -1);
-                Process.Start(new ProcessStartInfo(StarterExe) { UseShellExecute = true, WorkingDirectory = InstallDir });
-            }
-            progress(L.T("Fertig. SnitchBox ist installiert.", "Done. SnitchBox is installed."), 100);
+            progress(SafeInstall.Run(new Steps(o, progress), new FileSwap(InstallDir, DeleteLater), o.Launch), 100);
         }
 
-        /// <summary>Beendet laufende SnitchBox-Fenster (der Netzwerkfilter ist dann kurz aus). true, wenn eines lief.</summary>
-        static bool StopApp(Action<string, int> progress)
+        /// <summary>Die Schritte von <see cref="SafeInstall"/> am echten PC.</summary>
+        sealed class Steps : IInstallSteps
+        {
+            readonly Options _o;
+            readonly Action<string, int> _progress;
+
+            public Steps(Options o, Action<string, int> progress) { _o = o; _progress = progress; }
+
+            public bool Running { get { return AppRunning(); } }
+            public bool CanStart { get { return !IsSystem; } }
+
+            public void Provide() { if (DesktopRuntimeVersion() == null) InstallRuntime(_progress); }
+
+            public void Prepare(FileSwap files)
+            {
+                _progress(L.T("Kopiere SnitchBox …", "Copying SnitchBox …"), -1);
+                Directory.CreateDirectory(InstallDir); // erbt die Rechte von C:\Program Files: nur Administratoren dürfen schreiben
+                files.Prepare(Path.GetFileName(AppExe), s => CopyResource("SnitchBox.exe", s));
+                files.Prepare(Path.GetFileName(StarterExe), s => CopyResource("SnitchBoxStart.exe", s));
+                if (!SamePath(Self, SetupCopy)) files.Prepare(Path.GetFileName(SetupCopy), s => { using (var f = File.OpenRead(Self)) f.CopyTo(s); });
+            }
+
+            public void Stop() { StopApp(_progress); }
+
+            public void Configure()
+            {
+                _progress(L.T("Lege Verknüpfungen an …", "Creating shortcuts …"), -1);
+                SetShortcut(StartMenuLink, _o.StartMenu);
+                SetShortcut(DesktopLink, _o.Desktop);
+
+                _progress(L.T("Richte den Autostart ein …", "Setting up autostart …"), -1);
+                if (_o.Autostart) CreateTask(); else DeleteTask();
+                Register();
+            }
+
+            /// <summary>Gestartet wird nur, was im Programmordner liegt (nur Administratoren dürfen dort schreiben): Das Setup hat
+            /// Administratorrechte, eine Fassung aus einem anderen Ordner könnte inzwischen ausgetauscht sein.</summary>
+            public void Start(bool hidden)
+            {
+                _progress(L.T("Starte SnitchBox …", "Starting SnitchBox …"), -1);
+                var program = File.Exists(StarterExe) ? StarterExe : AppExe; // sehr alte Fassungen hatten noch keinen Starter
+                using (Process.Start(new ProcessStartInfo(program, hidden ? "--tray" : "") { UseShellExecute = true, WorkingDirectory = InstallDir })) { }
+                for (var i = 0; i < 50 && !AppRunning(); i++) Thread.Sleep(200);
+            }
+        }
+
+        /// <summary>Darüber beendet das Setup SnitchBox ab Build 52 geordnet (App.ListenForQuit).</summary>
+        const string QuitEvent = @"Global\SnitchBox.Quit";
+
+        /// <summary>Beendet das laufende SnitchBox (der Netzwerkfilter ist dann aus) und wartet auf sein Ende: erst mit der Bitte, sich selbst zu
+        /// beenden – so sichert es Verlauf und Trefferzähler –, sonst hart, wie es ältere Fassungen brauchen. Ausnahme, wenn es weiterläuft.</summary>
+        static void StopApp(Action<string, int> progress)
         {
             var running = Process.GetProcessesByName("SnitchBox");
-            if (running.Length == 0) return false;
+            if (running.Length == 0) return;
             progress(L.T("Beende das laufende SnitchBox …", "Stopping the running SnitchBox …"), -1);
+            var asked = AskToQuit(QuitEvent);
+            var clock = Stopwatch.StartNew();
+            var ended = true;
             foreach (var p in running)
-            {
-                try { p.Kill(); p.WaitForExit(10000); }
-                catch { }
-                finally { p.Dispose(); }
-            }
-            System.Threading.Thread.Sleep(500); // Treiber-Handles freigeben lassen
-            return true;
+                using (p)
+                {
+                    if (asked && Ended(p, 15000 - (int)clock.ElapsedMilliseconds)) continue;
+                    try { p.Kill(); } catch (Exception) { } // gerade eben beendet oder nicht zu beenden: Das Warten entscheidet
+                    ended &= Ended(p, 10000);
+                }
+            if (!ended && AppRunning())
+                throw new InvalidOperationException(L.T("SnitchBox ließ sich nicht beenden und filtert möglicherweise nicht mehr. Starte Windows neu und führe das Setup dann noch einmal aus.",
+                    "SnitchBox could not be stopped and may no longer be filtering. Restart Windows and then run the setup again."));
+            Thread.Sleep(500); // Treiber-Handles freigeben lassen
+        }
+
+        /// <summary>false, wenn das laufende SnitchBox die Bitte nicht kennt (ältere Fassung) oder nicht annimmt.</summary>
+        internal static bool AskToQuit(string name)
+        {
+            try { using (var quit = EventWaitHandle.OpenExisting(name, EventWaitHandleRights.Modify)) return quit.Set(); }
+            catch (Exception) { return false; }
+        }
+
+        static bool Ended(Process p, int milliseconds)
+        {
+            try { return p.WaitForExit(Math.Max(0, milliseconds)); }
+            catch (Exception) { return false; }
         }
 
         /// <summary>Lädt die .NET Desktop Runtime von Microsoft, prüft die Signatur und installiert sie still.</summary>
@@ -255,25 +304,6 @@ namespace SnitchBoxSetup
                 if (s == null) throw new FileNotFoundException(L.T("Im Installer fehlt: ", "Missing from the installer: ") + name);
                 s.CopyTo(target);
             }
-        }
-
-        /// <summary>Schreibt eine Datei neu. Ist die alte in Benutzung, wird sie umbenannt und beim nächsten Neustart gelöscht.</summary>
-        static void ReplaceFile(string target, Action<Stream> write)
-        {
-            var fresh = target + ".neu";
-            DeleteIfExists(fresh);
-            using (var f = new FileStream(fresh, FileMode.CreateNew, FileAccess.Write)) write(f);
-            if (File.Exists(target))
-            {
-                try { File.Delete(target); }
-                catch (Exception)
-                {
-                    var old = target + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".alt";
-                    File.Move(target, old);
-                    DeleteLater(old);
-                }
-            }
-            File.Move(fresh, target);
         }
 
         static void DeleteIfExists(string path) { if (File.Exists(path)) File.Delete(path); }
@@ -375,17 +405,21 @@ namespace SnitchBoxSetup
 
         // ------------------------------------------------------------------ Deinstallieren
 
-        public static void Uninstall(bool removeData, Action<string, int> progress)
+        /// <summary>Entfernt SnitchBox. Liefert die Abschlussmeldung.</summary>
+        public static string Uninstall(bool removeData, Action<string, int> progress)
         {
-            StopApp(progress);
+            // Auch ein hängendes SnitchBox lässt sich entfernen: Der Autostart ist gleich weg, gesperrte Dateien löscht Windows beim Neustart.
+            var stuck = false;
+            try { StopApp(progress); }
+            catch (Exception) { stuck = true; }
             progress(L.T("Entferne SnitchBox …", "Removing SnitchBox …"), -1);
             DeleteTask();
             SetShortcut(StartMenuLink, false);
             SetShortcut(DesktopLink, false);
             try { Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, false); } catch { }
-            DeleteNowOrLater(AppExe);
-            DeleteNowOrLater(StarterExe);
-            foreach (var leftover in Directory.Exists(InstallDir) ? Directory.GetFiles(InstallDir, "*.alt") : new string[0]) DeleteNowOrLater(leftover);
+            FileSwap.Remove(AppExe, DeleteLater);
+            FileSwap.Remove(StarterExe, DeleteLater);
+            FileSwap.DeleteLeftovers(InstallDir, DeleteLater);
             if (removeData && Directory.Exists(DataDir))
             {
                 progress(L.T("Lösche Einstellungen und Regeln …", "Deleting settings and rules …"), -1);
@@ -393,7 +427,7 @@ namespace SnitchBoxSetup
                 catch
                 {
                     // Gesperrtes (etwa der noch geladene Treiber) beim nächsten Neustart löschen.
-                    foreach (var f in Directory.GetFiles(DataDir, "*", SearchOption.AllDirectories)) DeleteNowOrLater(f);
+                    foreach (var f in Directory.GetFiles(DataDir, "*", SearchOption.AllDirectories)) FileSwap.Remove(f, DeleteLater);
                     foreach (var d in Directory.GetDirectories(DataDir, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length)) DeleteDirLater(d);
                     DeleteDirLater(DataDir);
                 }
@@ -401,23 +435,22 @@ namespace SnitchBoxSetup
             if (SamePath(Self, SetupCopy))
             {
                 // Läuft gerade selbst aus dem Programmordner: kurz nach dem Beenden löschen lassen.
-                var cmd = string.Format("/c \"\"{0}\" -n 3 127.0.0.1 >nul & del /f /q \"{1}\" & rmdir \"{2}\"\"", System32("PING.EXE"), SetupCopy, InstallDir);
+                var self = FileSwap.SetAside(SetupCopy);
+                var cmd = string.Format("/c \"\"{0}\" -n 3 127.0.0.1 >nul & del /f /q \"{1}\" & rmdir \"{2}\"\"", System32("PING.EXE"), self, InstallDir);
                 Process.Start(new ProcessStartInfo(System32("cmd.exe"), cmd) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory });
-                DeleteLater(SetupCopy);
+                DeleteLater(self);
             }
             else
             {
-                DeleteNowOrLater(SetupCopy);
+                FileSwap.Remove(SetupCopy, DeleteLater);
                 try { if (Directory.Exists(InstallDir) && !Directory.EnumerateFileSystemEntries(InstallDir).Any()) Directory.Delete(InstallDir); } catch { }
             }
             DeleteDirLater(InstallDir); // falls noch etwas übrig ist: beim Neustart, sobald der Ordner leer ist
-            progress(L.T("SnitchBox wurde entfernt.", "SnitchBox has been removed."), 100);
-        }
-
-        static void DeleteNowOrLater(string path)
-        {
-            try { DeleteIfExists(path); }
-            catch { DeleteLater(path); }
+            var done = stuck
+                ? L.T("SnitchBox ließ sich nicht beenden. Starte Windows neu, dann ist es vollständig entfernt.", "SnitchBox could not be stopped. Restart Windows to finish removing it.")
+                : L.T("SnitchBox wurde entfernt.", "SnitchBox has been removed.");
+            progress(done, 100);
+            return done;
         }
 
         static void DeleteDirLater(string path)
@@ -689,7 +722,8 @@ namespace SnitchBoxSetup
             }
             catch (Exception ex)
             {
-                Progress(L.T("Abgebrochen.", "Cancelled."), 0);
+                var failed = ex as InstallException;
+                Progress(failed != null ? failed.State : L.T("Abgebrochen.", "Cancelled."), 0);
                 ShowError(this, ex);
             }
             finally
@@ -707,7 +741,8 @@ namespace SnitchBoxSetup
         public static void ShowError(IWin32Window owner, Exception ex)
         {
             var text = ex.Message;
-            if (ex is InvalidOperationException && text.Contains(".NET Desktop Runtime"))
+            var cause = ex is InstallException && ex.InnerException != null ? ex.InnerException : ex;
+            if (cause is InvalidOperationException && cause.Message.Contains(".NET Desktop Runtime"))
             {
                 if (MessageBox.Show(owner, text + "\n\n" + L.T("Download-Seite von Microsoft öffnen?", "Open Microsoft's download page?"),
                         "SnitchBox", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
@@ -773,8 +808,7 @@ namespace SnitchBoxSetup
             try
             {
                 Cursor.Current = Cursors.WaitCursor;
-                Installer.Uninstall(removeData, (t, p) => { });
-                MessageBox.Show(owner, L.T("SnitchBox wurde entfernt.", "SnitchBox has been removed."), "SnitchBox", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(owner, Installer.Uninstall(removeData, (t, p) => { }), "SnitchBox", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return true;
             }
             catch (Exception e)
