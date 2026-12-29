@@ -91,7 +91,7 @@ static class InstallerTests
             return versions.Count == 1 ? versions[0] : "gemischt";
         }
 
-        public int Leftovers => Directory.GetFiles(Dir).Length - Names.Count(n => File.Exists(Path.Combine(Dir, n)));
+        public int Leftovers => Directory.Exists(Dir) ? Directory.GetFiles(Dir).Length - Names.Count(n => File.Exists(Path.Combine(Dir, n))) : 0;
 
         public string Run(bool launch = false, FileSwap? files = null)
         {
@@ -131,7 +131,19 @@ static class InstallerTests
                 "scheitert das Vorbereiten, wird SnitchBox gar nicht erst beendet: " + said);
             pc = Pc(installed: false, running: false);
             pc.FailAt = "Vorbereiten";
-            Check(pc.Run(launch: true) == "! Datenträger voll | Es wurde nichts geändert." && pc.State() == "fehlt" && pc.Leftovers == 0, "auch bei der ersten Installation bleibt nichts liegen");
+            Check(pc.Run(launch: true) == "! Datenträger voll | Es wurde nichts geändert." && pc.State() == "fehlt" && !Directory.Exists(pc.Dir), "auch bei der ersten Installation bleibt nichts liegen, nicht einmal der Ordner");
+            // In der Test-VM gefunden: Zum Laden der Laufzeit entsteht der Programmordner schon; ohne Internet blieb er leer zurück.
+            foreach (var wrong in new[] { false, true })
+            {
+                pc = Pc(installed: false, running: false);
+                (pc.RuntimeMissing, pc.Offline, pc.WrongFile) = (true, true, wrong);
+                said = pc.Run(launch: true);
+                Check(said.EndsWith(" | Es wurde nichts geändert.") && !Directory.Exists(pc.Dir), "erste Installation, die Laufzeit lässt sich nicht laden: kein leerer Ordner: " + said);
+            }
+            // SnitchBox läuft aus einem anderen Ordner (Standalone-Fassung): beendet, zweiter Versuch, wieder nichts.
+            pc = Pc(installed: false);
+            (pc.RuntimeMissing, pc.Offline) = (true, true);
+            Check(pc.Run().Contains("Es wurde nichts geändert.") && !Directory.Exists(pc.Dir), "auch nach dem zweiten Versuch ohne Filter bleibt kein leerer Ordner");
 
             pc = Pc();
             pc.FailAt = "Beenden";

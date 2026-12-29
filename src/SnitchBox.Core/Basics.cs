@@ -172,6 +172,8 @@ public readonly record struct IpKey(ulong Hi, ulong Lo) : IComparable<IpKey>
     public bool IsV4 => Hi == 0 && (Lo >> 32) == 0xFFFF;
     /// <summary>127.0.0.0/8 oder ::1.</summary>
     public bool IsLoopback => IsV4 ? ((Lo >> 24) & 0xFF) == 127 : Hi == 0 && Lo == 1;
+    /// <summary>Multicast (224.0.0.0/4, ff00::/8) oder Broadcast: Dorthin senden viele, eine Antwort kommt von anderswo.</summary>
+    public bool IsGroup => IsV4 ? (uint)Lo >> 28 == 0xE || (uint)Lo == uint.MaxValue : Hi >> 56 == 0xFF;
 
     public IPAddress ToAddress()
     {

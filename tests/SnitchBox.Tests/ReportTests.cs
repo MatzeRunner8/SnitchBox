@@ -24,7 +24,7 @@ static partial class ReportTests
         Store.ReadPause = TimeSpan.FromMilliseconds(5);
         try
         {
-            foreach (var (name, body) in StoreSections().Concat(RuleSections()).Concat(TransferSections()).Concat(ListSections()).Concat(DownloadSections()).Concat(DnsSections()).Concat(MonitorSections()).Concat(AlertSections()))
+            foreach (var (name, body) in StoreSections().Concat(RuleSections()).Concat(TransferSections()).Concat(ListSections()).Concat(DownloadSections()).Concat(DnsSections()).Concat(MonitorSections()).Concat(AlertSections()).Concat(PortSections()).Concat(SocketSections()).Concat(BacklogSections()))
             {
                 if (!OperatingSystem.IsWindows() && OnlyOnWindows.Contains(name)) continue;
                 Paths.Override = Path.Combine(root, Guid.NewGuid().ToString("N")[..8]);
@@ -33,9 +33,22 @@ static partial class ReportTests
                 // Eine Ausnahme zählt als fehlgeschlagene Prüfung; die übrigen Abschnitte laufen weiter.
                 try { body(); }
                 catch (Exception e) { Check(false, $"{e.GetType().Name}: {e.Message}"); }
+                Settle();
             }
         }
         finally { Paths.Override = before; }
+    }
+
+    /// <summary>Wartet, bis im Hintergrund nichts mehr läuft: Dort speichert die Engine, wenn ein Paket eine befristete Regel ablaufen ließ. Auf einem
+    /// ausgelasteten Rechner landete das sonst erst im Datenordner des nächsten Abschnitts.</summary>
+    private static void Settle()
+    {
+        ThreadPool.GetMaxThreads(out var threads, out _);
+        Eventually(() =>
+        {
+            ThreadPool.GetAvailableThreads(out var free, out _);
+            return ThreadPool.PendingWorkItemCount == 0 && free == threads;
+        });
     }
 
     private static void Check(bool ok, string what) => _check(ok, _section + ": " + what);

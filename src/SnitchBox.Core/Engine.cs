@@ -16,8 +16,9 @@ public enum Verdict
 }
 
 /// <summary>Begleitdaten eines Pakets, die zum Wiedereinspeisen nötig sind. <paramref name="Raw"/> sind die
-/// unveränderten Adress-Flags des Treibers (u. a. ob die Prüfsummen schon stimmen); 0 bei selbst gebauten Paketen.</summary>
-public readonly record struct PacketMeta(bool Outbound, bool V6, uint IfIdx, uint SubIfIdx, uint Raw = 0);
+/// unveränderten Adress-Flags des Treibers (u. a. ob die Prüfsummen schon stimmen); 0 bei selbst gebauten Paketen. <paramref name="Time"/>: wann der
+/// Treiber das Paket sah, in Stopwatch-Takten; 0 = jetzt.</summary>
+public readonly record struct PacketMeta(bool Outbound, bool V6, uint IfIdx, uint SubIfIdx, uint Raw = 0, long Time = 0);
 
 /// <summary>Prozess zu einer Verbindung. <paramref name="Service"/>: der Windows-Dienst bei svchost.exe, wenn der Prozess genau einen
 /// Dienst beherbergt (sonst leer – mehrere Dienste in einem Prozess lassen sich nicht auseinanderhalten).</summary>
@@ -26,8 +27,14 @@ public readonly record struct ProcessInfo(int Pid, string Path, string Service =
 /// <summary>Findet den Prozess zu einem lokalen Port (unter Windows über Socket-Ereignisse und die Tabellen der IP-Hilfe).</summary>
 public interface IProcessLookup
 {
-    ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming);
+    /// <summary>PID 0: ausgehend nicht festzustellen, eingehend lauscht niemand. <paramref name="remembered"/>: Prozess, für den über diese
+    /// Verbindung schon entschieden ist – er kommt zurück, solange er den Port noch hält und sich kein anderer mit derselben Gegenstelle verbindet.
+    /// <paramref name="time"/>: Zeitpunkt des Pakets (<see cref="PacketMeta.Time"/>).</summary>
+    ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming, int remembered = 0, long time = 0);
     bool IsAlive(int pid);
+    /// <summary>Ändert sich, sobald der lokale Port (je Adressfamilie) den Besitzer gewechselt haben kann. Solange der Wert gleich bleibt, gilt
+    /// Gemerktes zu einer Verbindung weiter, ohne dass der Prozess neu gesucht wird.</summary>
+    long PortVersion(bool tcp, bool v6, ushort localPort, long time) => 0;
 }
 
 /// <summary>Offene Nachfrage: ein Prozess wartet auf die Entscheidung des Nutzers.</summary>
@@ -40,6 +47,8 @@ public sealed class PendingAlert
     internal readonly List<(FlowKey Key, byte[] Packet, PacketMeta Meta)> Held = [];
     /// <summary>Alle Verbindungen, die auf diese Nachfrage warten, jede mit ihrem Versuch – auch die, von denen kein Paket mehr aufgehoben wurde.</summary>
     internal readonly Dictionary<FlowKey, Connection> Waiting = [];
+    /// <summary>Prozess des jüngsten Versuchs (das Programm kann sich neu gestartet haben, während die Nachfrage offen ist).</summary>
+    internal int LastPid;
 }
 
 public readonly record struct FlowKey(IpKey Remote, ushort LocalPort, ushort RemotePort, byte Protocol, bool Incoming);
@@ -502,10 +511,20 @@ public sealed class TrafficStats
 /// Plattformunabhängig; unter Windows speist der WinDivert-Dienst die Pakete ein.</summary>
 public sealed class FirewallEngine
 {
+    /// <summary>Für welches Programm etwas zu einer Verbindung gemerkt ist. Windows vergibt lokale Ports neu: Der nächste Besitzer desselben Ports
+    /// kann dieselbe Gegenstelle ansprechen und darf weder die Erlaubnis noch das Verbot des vorigen erben.</summary>
+    private sealed class PortOwner(ProcessInfo process, long version)
+    {
+        public readonly ProcessInfo Process = process;
+        /// <summary>Stand des Ports (<see cref="IProcessLookup.PortVersion"/>), zu dem der Besitzer zuletzt feststand.</summary>
+        public long Version = version;
+    }
+
     /// <summary>Gemerktes Urteil. <see cref="Expires"/> verschiebt sich mit jedem Paket (Untätigkeit), <see cref="Deadline"/> nie: Dann läuft
     /// eine befristete Regel ab, von der es abhängt – sonst hielte reger Verkehr sie beliebig lange am Leben.</summary>
     private sealed class Flow
     {
+        public required PortOwner Owner;
         public bool Allow;
         /// <summary>Verworfen, ohne nachzufragen, weil schon zu viele Nachfragen offen sind. Gilt nur <see cref="AskAgain"/>, dann wird der Versuch
         /// neu bewertet; ein SYN bekommt kein RST, damit seine Wiederholung dann noch zur Nachfrage führen kann.</summary>
@@ -524,7 +543,7 @@ public sealed class FirewallEngine
     private readonly IProcessLookup _procs;
     private readonly Func<DateTime> _now;
     private readonly Dictionary<FlowKey, Flow> _flows = [];
-    private readonly Dictionary<FlowKey, PendingAlert> _heldFlows = [];
+    private readonly Dictionary<FlowKey, (PendingAlert Alert, PortOwner Owner)> _heldFlows = [];
     private readonly List<PendingAlert> _alerts = [];
     private RuleSet _rules;
     private long _generation, _nextAlertId;
@@ -833,20 +852,29 @@ public sealed class FirewallEngine
             // Eingehend ohne Überwachung läuft durch – außer „Internet sperren“ ist an und die Gegenstelle liegt im Internet.
             if (incoming && !s.MonitorIncoming) return _rules.BlocksInternet(key.Remote) ? Verdict.Drop : Verdict.Pass;
             var now = _now();
-            if (_flows.TryGetValue(key, out var flow) && flow.Valid(_generation, now))
+            var version = _procs.PortVersion(tcp, !key.Remote.IsV4, key.LocalPort, meta.Time);
+            ProcessInfo? found = null;
+            if (_flows.TryGetValue(key, out var flow) && flow.Valid(_generation, now) && StillOwned(flow.Owner, key, version, meta.Time, ref found))
             {
                 if (!flow.Unasked) flow.Expires = now + (tcp ? TcpTtl : UdpTtl);
                 verdict = flow.Allow ? Verdict.Pass : tcp && !incoming && !flow.Unasked ? Verdict.Reject : Verdict.Drop;
             }
-            else if (_heldFlows.TryGetValue(key, out var waiting))
+            else if (_heldFlows.TryGetValue(key, out var waiting) && StillOwned(waiting.Owner, key, version, meta.Time, ref found))
             {
-                Keep(waiting, key, packet, meta, tcp);
+                Keep(waiting.Alert, key, packet, meta, tcp);
                 verdict = Verdict.Hold;
             }
             else
             {
+                _flows.Remove(key); // abgelaufen oder vom vorigen Besitzer des Ports
+                if (waiting.Alert is { } left) Abandon(key, left);
                 Prune(now);
-                var proc = _procs.Find(tcp, key.LocalPort, key.Remote, key.RemotePort, incoming);
+                // Wessen Verbindung es war, hilft auch dann noch, wenn das Urteil hinfällig ist (Regeln geändert, lange Pause).
+                var known = flow?.Owner.Process ?? default;
+                var proc = found ?? _procs.Find(tcp, key.LocalPort, key.Remote, key.RemotePort, incoming, known.Pid, meta.Time);
+                if (proc.Pid == 0 && known.Pid != 0 && !incoming) // Nachzügler
+                    proc = flow!.Expires > now ? known : _procs.Find(tcp, key.LocalPort, key.Remote, key.RemotePort, incoming, 0, meta.Time);
+                var owner = new PortOwner(proc, version);
                 // Eingehend, aber kein Programm lauscht auf dem Port (Portscan, Weiterleitung an eine virtuelle Maschine):
                 // hier gibt es nichts zu erlauben. Windows antwortet selbst bzw. die Windows-Firewall entscheidet.
                 if (incoming && proc.Pid == 0) return Verdict.Pass;
@@ -893,7 +921,7 @@ public sealed class FirewallEngine
                 {
                     // Nur erlaubte Verbindungen zählen bei der Gegenstelle (bei verbotenen sähe der Zähler sonst das eigene RST).
                     History.Add(conn, a, reason, now, a ? key : null, list);
-                    _flows[key] = new Flow { Allow = a, Generation = _generation, Expires = now + (tcp ? TcpTtl : UdpTtl), Deadline = until ?? DateTime.MaxValue };
+                    _flows[key] = new Flow { Owner = owner, Allow = a, Generation = _generation, Expires = now + (tcp ? TcpTtl : UdpTtl), Deadline = until ?? DateTime.MaxValue };
                     verdict = a ? Verdict.Pass : tcp && !incoming ? Verdict.Reject : Verdict.Drop;
                 }
                 else
@@ -910,18 +938,22 @@ public sealed class FirewallEngine
                         // Ein Programm mit hunderten Gegenstellen (z. B. Tauschbörse) soll nicht hunderte Fenster erzeugen. Zu diesem Versuch gibt
                         // es keine Nachfrage, also wartet auch seine Zeile nicht.
                         History.Add(conn, false, Loc.F("Verworfen – schon {0} Nachfragen offen, ein späterer Versuch fragt nach", "Dropped – {0} alerts already open, a later attempt will ask", MaxAlerts), now, null);
-                    else History.AddWaiting(conn, alert.Id, now);
+                    else
+                    {
+                        History.AddWaiting(conn, alert.Id, now);
+                        alert.LastPid = conn.Pid;
+                    }
                     if (alert is { Waiting.Count: < MaxKeysPerAlert })
                     {
                         // Jede wartende Verbindung wird vermerkt, damit die Antwort sie alle erreicht – auch wenn von ihr kein Paket mehr aufgehoben wird.
                         alert.Waiting[key] = conn;
-                        _heldFlows[key] = alert;
+                        _heldFlows[key] = (alert, owner);
                         Keep(alert, key, packet, meta, tcp);
                         verdict = Verdict.Hold;
                     }
                     else
                     {
-                        _flows[key] = new Flow { Unasked = true, Generation = _generation, Expires = now + AskAgain };
+                        _flows[key] = new Flow { Owner = owner, Unasked = true, Generation = _generation, Expires = now + AskAgain };
                         verdict = Verdict.Drop;
                     }
                 }
@@ -954,6 +986,29 @@ public sealed class FirewallEngine
         a.Direction == b.Direction && a.Protocol == b.Protocol && a.Port == b.Port && a.Remote == b.Remote
         && a.ProcessPath.Equals(b.ProcessPath, StringComparison.OrdinalIgnoreCase) && a.Service.Equals(b.Service, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Gehört die Verbindung noch dem Programm, für das etwas gemerkt ist? Gesucht wird der Besitzer des Ports nur, wenn sich dort etwas
+    /// getan haben kann; <paramref name="found"/> ist er dann schon.</summary>
+    private bool StillOwned(PortOwner owner, in FlowKey key, long version, long time, ref ProcessInfo? found)
+    {
+        if (owner.Version == version) return true;
+        found ??= _procs.Find(key.Protocol == Packet.Tcp, key.LocalPort, key.Remote, key.RemotePort, key.Incoming, owner.Process.Pid, time);
+        var current = found.Value;
+        // Hält niemand mehr den Port oder ist der Pfad des Prozesses nicht mehr lesbar, hat sich das Programm gerade beendet: Das Paket ist ein
+        // Nachzügler, für ihn gilt das Gemerkte. (Eingehend heißt PID 0, dass niemand mehr lauscht.)
+        var same = current.Pid == 0 ? !key.Incoming : current.Pid == owner.Process.Pid && (current.Path.Length == 0 || current == owner.Process);
+        if (same) owner.Version = version;
+        return same;
+    }
+
+    /// <summary>Der lokale Port eines wartenden Versuchs gehört inzwischen einem anderen Programm: Der Versuch ist vorbei, und die Antwort auf seine
+    /// Nachfrage darf nicht für die neue Verbindung gelten. Die Nachfrage selbst bleibt offen.</summary>
+    private void Abandon(FlowKey key, PendingAlert alert)
+    {
+        _heldFlows.Remove(key);
+        alert.Waiting.Remove(key);
+        alert.Held.RemoveAll(h => h.Key == key);
+    }
+
     /// <summary>Paket einer wartenden Verbindung aufheben (begrenzt), um es nach der Antwort einzuspeisen.</summary>
     private static void Keep(PendingAlert alert, FlowKey key, ReadOnlySpan<byte> packet, PacketMeta meta, bool tcp)
     {
@@ -978,6 +1033,8 @@ public sealed class FirewallEngine
             before = _rules;
             if (rule != null)
             {
+                // „Bis zum Beenden“ meint den Prozess, der jetzt wartet, nicht einen, der sich inzwischen beendet hat – sonst liefe die Regel sofort ab.
+                if (rule.Lifetime == LifetimeKind.UntilQuit && !_procs.IsAlive(rule.QuitPid)) rule.QuitPid = alert.LastPid;
                 // Gleichartige Regel vorhanden (nur andere Gegenstelle)? Dann kommt die neue Gegenstelle dorthin, statt dass je
                 // Nachfrage eine weitere Regel entsteht; überflüssig gewordene Regeln entfallen.
                 rule = RuleCleanup.Absorb(_store.Rules, rule);
@@ -1007,11 +1064,12 @@ public sealed class FirewallEngine
     {
         var now = _now();
         foreach (var key in alert.Waiting.Keys)
-        {
-            var tcp = key.Protocol == Packet.Tcp;
-            _flows[key] = new Flow { Allow = allow, Generation = _generation, Expires = now + (tcp ? TcpTtl : UdpTtl), Deadline = until ?? DateTime.MaxValue };
-            if (_heldFlows.TryGetValue(key, out var waiting) && waiting == alert) _heldFlows.Remove(key);
-        }
+            if (_heldFlows.Remove(key, out var held))
+                _flows[key] = new Flow
+                {
+                    Owner = held.Owner, Allow = allow, Generation = _generation, Expires = now + (key.Protocol == Packet.Tcp ? TcpTtl : UdpTtl),
+                    Deadline = until ?? DateTime.MaxValue,
+                };
         foreach (var (key, packet, meta) in alert.Held)
         {
             var tcp = key.Protocol == Packet.Tcp;

@@ -1848,7 +1848,19 @@ sealed class FakeProcs : IProcessLookup
 {
     public readonly Dictionary<(bool Tcp, ushort Port), ProcessInfo> Ports = [];
     public readonly HashSet<int> Alive = [];
-    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming) =>
-        Ports.TryGetValue((tcp, localPort), out var p) ? p : new ProcessInfo(0, "");
+    private readonly Dictionary<(bool Tcp, ushort Port), int> _versions = [];
+    public int Finds;
+    /// <summary>Läuft, während der Prozess gesucht wird (was gleichzeitig geschieht).</summary>
+    public Action? Finding;
+    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming, int remembered = 0, long time = 0)
+    {
+        Finds++;
+        var found = Ports.TryGetValue((tcp, localPort), out var p) ? p : new ProcessInfo(0, "");
+        Finding?.Invoke();
+        return found;
+    }
     public bool IsAlive(int pid) => Alive.Contains(pid);
+    public long PortVersion(bool tcp, bool v6, ushort localPort, long time) => _versions.GetValueOrDefault((tcp, localPort));
+    /// <summary>Am Port hat sich etwas getan (geschlossen, neu gebunden, verbunden).</summary>
+    public void Rebind(bool tcp, ushort port) => _versions[(tcp, port)] = _versions.GetValueOrDefault((tcp, port)) + 1;
 }

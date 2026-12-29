@@ -1139,7 +1139,7 @@ internal sealed class Demo : IProcessLookup
     private readonly Random _random = new();
     private DispatcherTimer? _trafficTimer;
 
-    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming) =>
+    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming, int remembered = 0, long time = 0) =>
         _ports.TryGetValue(localPort, out var i)
             ? new ProcessInfo(1000 + i, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), Samples[i].Exe))
             : new ProcessInfo(0, "");

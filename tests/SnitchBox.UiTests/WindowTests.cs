@@ -29,6 +29,8 @@ internal static class WindowTests
             yield return ("Hauptfenster " + code, () => MainWindowIn(code, dark: false, Sizes));
             yield return ("Dialoge " + code, () => DialogsIn(code, dark: false));
         }
+        yield return ("Vorlesenamen", SpokenNames);
+        yield return ("Klickflächen", ClickableRows);
         yield return ("Hauptfenster dunkel", () => MainWindowIn("de", dark: true, Sizes[..1]));
         yield return ("Dialoge dunkel", () => DialogsIn("de", dark: true));
     }
@@ -106,6 +108,104 @@ internal static class WindowTests
             w.Close();
         }
     });
+
+    /// <summary>Was Vorleseprogramme nennen: Ein Listeneintrag heißt für sie wie sein ToString() – ohne eigenes also „SnitchBox.RuleRow“ oder
+    /// „ModeItem { Title = … }“ (in der Test-VM gefunden). Und jede Schaltfläche, jedes Auswahl- und Textfeld braucht einen Namen.</summary>
+    private static void SpokenNames() => Themed("de", dark: false, _ =>
+    {
+        var s = new Stage(OperationMode.Alert, Sample);
+        Fill(s);
+        var w = s.OpenMain();
+        for (var view = 0; view < Views.Length; view++)
+        {
+            Stage.Open(w, view);
+            Spoken(w, Views[view], view < 3 ? 4 : 2);
+        }
+        Check(w.ModeBox.Items.Cast<object>().Select(i => i.ToString()).SequenceEqual(Enum.GetValues<OperationMode>().Select(m => Tray.ModeTitle(m))), "die Betriebsarten heißen wie angezeigt");
+        Check(w.RulesList.Items.Cast<object>().Any(r => r.ToString()!.StartsWith("chrome.exe") || r.ToString()!.StartsWith("Google Chrome")), "eine Regel nennt zuerst ihr Programm (Windows sucht beim Tippen danach): "
+            + string.Join(" / ", w.RulesList.Items.Cast<object>().Take(3)));
+        foreach (var remote in new[] { RemoteKind.Any, RemoteKind.Domains })
+        {
+            var editor = new RuleEditorWindow(new Rule { Action = RuleAction.Deny, Process = Stage.Program, Remote = remote, Targets = remote == RemoteKind.Any ? [] : ["example.com"] }, false);
+            editor.Show();
+            Spoken(editor, "regel-" + remote, 4);
+            editor.Close();
+        }
+        var alert = new AlertWindow(new PendingAlert { Id = 1, Connection = Conn(Stage.Program, "203.0.113.7", 443, Direction.Outgoing, "", "example.com"), Created = DateTime.Now }, 1);
+        alert.Show();
+        Spoken(alert, "nachfrage", 4);
+        alert.Close();
+        var trace = new TraceWindow();
+        trace.Show();
+        Spoken(trace, "route", 0);
+        trace.Close();
+        var hop = new HopRow(3);
+        hop.Set("192.0.2.1", "router.example.com", "12 ms", "Deutschland", "");
+        Check(hop.ToString() == "3: router.example.com, 192.0.2.1, 12 ms, Deutschland", "Zeile der Route: " + hop);
+    });
+
+    private static void Spoken(Window w, string what, int least)
+    {
+        Stage.Settle(w);
+        var items = Stage.All<System.Windows.Controls.ItemsControl>(w).SelectMany(c => c.Items.Cast<object>()).Where(i => i is not UIElement).Select(i => i.ToString() ?? "").ToList();
+        var bad = items.Where(n => n.Length == 0 || n.StartsWith("SnitchBox.") || n.StartsWith("System.") || n.Contains(" { ")).Distinct().ToList();
+        Check(items.Count >= least && bad.Count == 0, $"{what}: {items.Count} Einträge, davon ohne brauchbaren Namen: {string.Join(" / ", bad)}");
+        // Schaltflächen (auch Kästchen und Optionen), Auswahl- und Textfelder. Die Knöpfe in den Bildlaufleisten bekommen den Fokus nie.
+        var mute = Stage.All<System.Windows.Controls.Control>(w).Where(c => c is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.ComboBox or System.Windows.Controls.TextBox
+            && c.IsVisible && c.Focusable && (c.IsEnabled || c is System.Windows.Controls.Primitives.ButtonBase) && System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(c) is { } peer
+            && string.IsNullOrWhiteSpace(peer.GetName())).Select(c => $"{c.GetType().Name} {c.Name}").Distinct().ToList();
+        Check(mute.Count == 0, $"{what}: Bedienelemente ohne Namen: {string.Join(" / ", mute)}");
+    }
+
+    /// <summary>Eine Zeile nimmt Klicks auf ganzer Breite an, auch neben dem Text. In der Test-VM gefunden: In den Auswahllisten von Windows 11 traf
+    /// ein Klick neben den Text ins Leere, solange die Zeile nicht hervorgehoben war.</summary>
+    private static void ClickableRows() => Themed("de", dark: false, _ =>
+    {
+        var s = new Stage(OperationMode.Alert, Sample);
+        Fill(s);
+        var w = s.OpenMain();
+        for (var view = 0; view < Views.Length; view++)
+        {
+            Stage.Open(w, view);
+            Rows(w, Views[view], boxes: view == 1 ? 2 : 3);
+        }
+        var editor = new RuleEditorWindow(new Rule { Action = RuleAction.Deny, Process = Stage.Program, Remote = RemoteKind.Domains, Targets = ["example.com"] }, false);
+        editor.Show();
+        Rows(editor, "regel", boxes: 5);
+        editor.Close();
+        var alert = new AlertWindow(new PendingAlert { Id = 1, Connection = Conn(Stage.Program, "203.0.113.7", 443, Direction.Outgoing, "", "example.com"), Created = DateTime.Now }, 1);
+        alert.Show();
+        Rows(alert, "nachfrage", boxes: 1);
+        alert.Close();
+    });
+
+    private static void Rows(Window w, string what, int boxes)
+    {
+        Stage.Settle(w);
+        var open = 0;
+        foreach (var box in Stage.All<System.Windows.Controls.ComboBox>(w).Where(b => b.IsVisible && b.IsEnabled && b.Items.Count > 0).ToList())
+        {
+            box.IsDropDownOpen = true;
+            Stage.Settle(box);
+            var rows = Enumerable.Range(0, box.Items.Count).Select(i => box.ItemContainerGenerator.ContainerFromIndex(i)).OfType<System.Windows.Controls.ComboBoxItem>().Where(r => r.ActualWidth > 0).ToList();
+            var dead = rows.Select(Dead).Where(d => d.Length > 0).ToList();
+            Check(rows.Count > 0 && dead.Count == 0, $"{what}: Auswahlliste {box.Name}, {rows.Count} Zeilen, taub: {string.Join(" / ", dead)}");
+            box.IsDropDownOpen = false;
+            Stage.Settle(box);
+            open++;
+        }
+        Check(open >= boxes, $"{what}: {open} Auswahllisten geprüft, erwartet mindestens {boxes}");
+        var lines = Stage.All<System.Windows.Controls.ListBoxItem>(w).Where(r => r.IsVisible && r is not System.Windows.Controls.ComboBoxItem).ToList();
+        var deaf = lines.Select(Dead).Where(d => d.Length > 0).ToList();
+        Check(deaf.Count == 0, $"{what}: {lines.Count} Listenzeilen, taub: {string.Join(" / ", deaf)}");
+    }
+
+    /// <summary>Stellen einer Zeile, an denen ein Klick ins Leere geht (leer = keine).</summary>
+    private static string Dead(System.Windows.Controls.ListBoxItem row)
+    {
+        var gaps = new[] { 0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99 }.Where(x => VisualTreeHelper.HitTest(row, new Point(row.ActualWidth * x, row.ActualHeight / 2)) == null).ToList();
+        return gaps.Count == 0 ? "" : $"{row.Content} bei {string.Join(", ", gaps.Select(x => $"{x:0 %}"))}";
+    }
 
     private static void Inspect(Window w, string what, bool dark)
     {

@@ -11,6 +11,7 @@ namespace SnitchBox;
 /// <summary>Eine Zeile der Hop-Liste; wird bei jedem Zwischenstand an Ort und Stelle aktualisiert (Auswahl und Rollposition bleiben).</summary>
 internal sealed class HopRow(int number) : INotifyPropertyChanged
 {
+    public override string ToString() => $"{Number}: {string.Join(", ", new[] { NameText, AddressText, TimesText, CountryText }.Where(t => t.Length > 0))}"; // für Vorleseprogramme
     public int Number { get; } = number;
     public string AddressText { get; private set; } = "";
     public string NameText { get; private set; } = "";
@@ -30,6 +31,7 @@ internal sealed class HopRow(int number) : INotifyPropertyChanged
 /// <summary>Eine Zeile der Übersicht „wohin sendet dieses Programm“: ein Ziel mit Land, Hops, Zeit, Datenmenge und Stand.</summary>
 internal sealed class DestRow(TraceTarget target) : INotifyPropertyChanged
 {
+    public override string ToString() => string.Join(", ", new[] { HostText, CountryText, StateText }.Where(t => t.Length > 0)); // für Vorleseprogramme
     public TraceTarget Target { get; } = target;
     public string HostText => Target.Host.Length > 0 ? Target.Host : Target.Address.ToString();
     public string AddressText => Target.Address.ToString();

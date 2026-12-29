@@ -1,20 +1,20 @@
 # Prüfbericht zur Fehlerbehebung – SnitchBox für Windows
 
-Stand: 27. Dezember 2026 · **1.0.1 Build 52** · Ausgangspunkt 1.0.1 Build 51
+Stand: 29. Dezember 2026 · **1.0.1 Build 53** · Ausgangspunkt 1.0.1 Build 51
 
 Grundlage ist ein unabhängiger Prüfbericht über Build 51 mit 16 Befunden (7 × P1, 9 × P2) und 7 weiteren Verbesserungsvorschlägen. Dieses Dokument
 hält fest, was davon zutraf, was geändert wurde, wie es geprüft ist – und was ungeprüft bleibt.
 
 ## Kurzfassung
 
-- Alle 16 Befunde trafen zu und sind behoben. 14 sind vollständig getestet, zwei teilweise, weil dafür der echte Treiber mit einer echten
-  bestehenden Verbindung nötig wäre.
-- Alle 7 Verbesserungen sind umgesetzt; fünf sind vollständig getestet, zwei teilweise (Setup und Treiberende nur nachgestellt).
-- 1055 Kern-Tests (bisher 521) und 650 Prüfungen der Oberfläche bestehen in Debug und Release, 0 Fehlschläge. Kein alter Test wurde entfernt
+- Alle 16 Befunde trafen zu, sind behoben und getestet – 04 und 07 auch mit geladenem Treiber und echten Verbindungen.
+- Alle 7 Verbesserungen sind umgesetzt und getestet, dazu Installation, Aktualisierung und Entfernen auf einem frischen Windows.
+- Diese Prüfung in einer Test-VM brachte sieben weitere Fehler ans Licht, alle sind behoben. Der wichtigste steckt in jeder bisherigen Fassung: Ein verbotenes
+  Programm kam durch, wenn es denselben lokalen Port benutzte wie kurz zuvor ein erlaubtes.
+- 1516 Kern-Tests (bisher 521) und 717 Prüfungen der Oberfläche bestehen in Debug und Release, 0 Fehlschläge. Kein alter Test wurde entfernt
   oder abgeschaltet.
 - Core, App, Tests, Starter und Setup übersetzen ohne Compilerwarnung.
-- **Nicht geprüft** sind Installation, Aktualisierung und Filterbetrieb am echten System. Vor einer Veröffentlichung gehört das in eine Test-VM
-  (Liste unten).
+- **Nicht geprüft** sind die Ausführung auf ARM, der Bau unter macOS, VPN-Programme mit eigenem Filter und der Betrieb über Tage (Liste unten).
 
 ## Ausgangsstand
 
@@ -37,10 +37,10 @@ fehlgeschlagen. 🔵 und 🔴 kommen nicht vor; kein Befund wurde verworfen.
 | 01 | P1 | Temporäre Lesesperre ersetzt die Konfiguration | ✅ | 35 |
 | 02 | P1 | Aufräumen löscht eigene Regeln, die ein Paket abdeckt | ✅ | 108 |
 | 03 | P1 | Zusammenfassen zweier Hostregeln ändert das Urteil | ✅ | 12 |
-| 04 | P1 | Befristete Entscheidung überlebt ihre Frist | 🟡 | 16 |
+| 04 | P1 | Befristete Entscheidung überlebt ihre Frist | ✅ | 16 |
 | 05 | P1 | Regeldokument leert ein bestehendes Abo | ✅ | 6 |
 | 06 | P1 | Fehlgeschlagenes Speichern gilt als Erfolg | ✅ | 10 |
-| 07 | P1 | Alter Regelsatz sieht schon die neuen Einträge | 🟡 | 4 |
+| 07 | P1 | Alter Regelsatz sieht schon die neuen Einträge | ✅ | 4 |
 | 08 | P2 | Export verliert Profil und Ablaufdatum | ✅ | 25 |
 | 09 | P2 | Alter DNS-Alias bleibt ohne Namen wirksam | ✅ | 10 |
 | 10 | P2 | Monitor und Route verwenden eine frühere IP | ✅ | 3 |
@@ -99,7 +99,8 @@ fehlgeschlagen. 🔵 und 🔴 kommen nicht vor; kein Befund wurde verworfen.
   offen wie beim Löschen einer Regel; neue Versuche folgen der Betriebsart.
 - **Tests.** Erlauben und Verbieten, Augenblick vor und nach dem Ablauf, Antwort im Warnfenster mit Frist, „Einmal“ ohne Frist, Ablauf ohne Verkehr, Ablauf
   zusammen mit einer anderen Änderung, Ende einer Ausnahme von einer eigenen Regel.
-- **Offen.** Das Trennen einer echten Verbindung braucht den Treiber (ungeprüft; geprüft ist der Auftrag dazu).
+- **Test-VM.** Zwei bestehende Verbindungen (IPv4 und IPv6) enden spätestens 0,3 Sekunden nach der Frist, die eines nicht betroffenen Programms bleiben offen.
+  Build 51 ließ alle weiterlaufen.
 
 ### 05 · Regeldokument als Blockliste
 
@@ -122,7 +123,8 @@ fehlgeschlagen. 🔵 und 🔴 kommen nicht vor; kein Befund wurde verworfen.
 - **Ursache.** Alter und neuer Regelsatz verwiesen auf dieselben, inzwischen geänderten Mengen. Der Vergleich fand deshalb nie eine „neu verbotene“ Verbindung.
 - **Korrektur.** Eine Aktualisierung ersetzt die Mengen, statt sie zu ändern; jeder Regelsatz behält den Stand, mit dem er entstand. Kopiert wird dabei nichts.
 - **Tests.** Neue, entfallene und unveränderte Treffer, zwei Aktualisierungen hintereinander, Liste ein- und ausschalten.
-- **Offen.** Das Trennen einer echten bestehenden Verbindung nach einer Listenaktualisierung (Treiber nötig, ungeprüft).
+- **Test-VM.** Spätestens 0,2 Sekunden nach „Jetzt aktualisieren“ sind die neu verbotenen Verbindungen getrennt (IPv4, IPv6 und eine über einen DNS-Alias), eine unbeteiligte
+  bleibt offen. Build 51 trennte keine.
 
 ### 08 · Export und Import
 
@@ -190,8 +192,8 @@ fehlgeschlagen. 🔵 und 🔴 kommen nicht vor; kein Befund wurde verworfen.
 
 | Nr. | Thema | Status | Umsetzung | Geprüft |
 |---|---|---|---|---|
-| V1 | Setup und Aktualisierung | 🟡 | Laufzeit und neue Dateien zuerst, während SnitchBox filtert; dann geordnetes Beenden über ein Ereignis, das nur Administratoren und SYSTEM auslösen dürfen, Austausch durch Umbenennen, Einrichten, Start. Scheitert ein Schritt, gilt der alte Stand, SnitchBox läuft wieder, und die Meldung nennt Ursache und Zustand. Das Entfernen klappt auch, wenn SnitchBox hängt. | nachgestellter PC mit einem Fehler an jeder Stelle; Fenster des Setups in 12 Sprachen bei 100–200 %; **keine echte Installation** |
-| V2 | Anzeige des Filterstatus | 🟡 | Endet die Empfangsschleife von selbst, schließt SnitchBox die Treiber-Handles sofort (sonst hinge das Netz), zeigt „kein Filter“ an und bietet den Neustart an. | nachgestelltes Schleifenende in der App; **kein echtes Entladen des Treibers** |
+| V1 | Setup und Aktualisierung | ✅ | Laufzeit und neue Dateien zuerst, während SnitchBox filtert; dann geordnetes Beenden über ein Ereignis, das nur Administratoren und SYSTEM auslösen dürfen, Austausch durch Umbenennen, Einrichten, Start. Scheitert ein Schritt, gilt der alte Stand, SnitchBox läuft wieder, und die Meldung nennt Ursache und Zustand. Das Entfernen klappt auch, wenn SnitchBox hängt. | nachgestellter PC mit einem Fehler an jeder Stelle; Fenster des Setups in 12 Sprachen bei 100–200 %; Test-VM (siehe dort) |
+| V2 | Anzeige des Filterstatus | ✅ | Endet die Empfangsschleife von selbst, schließt SnitchBox die Treiber-Handles sofort (sonst hinge das Netz), zeigt „kein Filter“ an und bietet den Neustart an. | nachgestelltes Schleifenende in der App; Test-VM: Handles des Treibers von außen geschlossen |
 | V3 | Herunterladen der Listen | ✅ | Frist von 5 Minuten für den ganzen Abruf, Obergrenze von 60 MB beim Lesen gezählt, Abbruch möglich. | lokaler Webserver: ohne Längenangabe, mehrbyteiger Text, stockender Server, Abbruch |
 | V4 | Listen aus Build 50 und älter | ✅ | Das Speicherformat ist gekennzeichnet. Abos lädt die tägliche Aktualisierung neu, bei importierten Dateien steht ein Hinweis. | Laden alter Dateien, Fälligkeit, Hinweis in der App |
 | V5 | Kleine Bildschirme | ✅ | Spalten schrumpfen bis zu einer Mindestbreite, darunter rollt die Liste waagerecht; Leisten brechen um, niedrige Seiten rollen als Ganzes. | echte Fenster in 12 Sprachen und 4 Größen bis 753 × 397, Suche nach abgeschnittenen, überlappenden und unerreichbaren Elementen, bei 100 und 175 % |
@@ -214,10 +216,10 @@ Beim Nachvollziehen fielen Fehler auf, die nicht im Prüfbericht stehen, aber di
 
 | Lauf | Ergebnis |
 |---|---|
-| Kern-Tests, Debug | **1055 bestanden, 0 fehlgeschlagen** (die bisherigen 521 eingeschlossen) |
-| Kern-Tests, Release | **1055 bestanden, 0 fehlgeschlagen** |
-| Oberfläche, Debug (175 %) | **650 bestanden, 0 fehlgeschlagen** |
-| Oberfläche, Release (100 und 175 %) | **650 bestanden, 0 fehlgeschlagen** |
+| Kern-Tests, Debug | **1516 bestanden, 0 fehlgeschlagen** (die bisherigen 521 eingeschlossen) |
+| Kern-Tests, Release | **1516 bestanden, 0 fehlgeschlagen** |
+| Oberfläche, Debug (100 und 175 %) | **717 bestanden, 0 fehlgeschlagen** |
+| Oberfläche, Release (100 und 175 %) | **717 bestanden, 0 fehlgeschlagen** |
 | Neue Kern-Tests gegen das unveränderte Build 51 | 169 bestanden, 269 fehlgeschlagen – die Befunde sind damit nachgestellt² |
 | Fenster des Setups | 12 Sprachen, 100/125/150/175/200 %: nichts abgeschnitten oder überlappend (nur das Fenster, keine Installation) |
 | Übersetzungen | 10 Tabellen vollständig (589 Texte, davon 41 neu und 52 im Setup); Platzhalter und Zeilenumbrüche stimmen überein |
@@ -248,13 +250,13 @@ dotnet run --project tests/SnitchBox.UiTests -c Release
 | Befristete Regeln | 02, 04 |
 | Blocklisten, Aktualisierung, Datei- und Downloadfehler | 05–07, 15, V3, V4 |
 | DNS, CNAME, IPv4 und IPv6 | bisherige Kern-Tests, 09, 10 |
-| VPN-Erkennung, „Internet sperren“ | bisherige Kern-Tests (Erkennung der Adapter, Urteile); **nicht mit einem echten VPN** |
-| Profile und Netzwerkwechsel | bisherige Kern-Tests, 13, 16 |
+| VPN-Erkennung, „Internet sperren“ | bisherige Kern-Tests (Erkennung der Adapter, Urteile); Test-VM mit einem Tunnel aus Bordmitteln |
+| Profile und Netzwerkwechsel | bisherige Kern-Tests, 13, 16; Test-VM |
 | Netzwerkmonitor und Verlauf | 10, 11, 14 |
 | Import und Export | 08 |
 | Speichern, Laden, Wiederherstellen | 01, 06 |
 | Gleichzeitige Zugriffe und Zustandswechsel | 01, 06, 12, 13, 15, V2 |
-| Programmstart und -ende | 01, 12, 15 (Ablauf der App ohne Treiber) |
+| Programmstart und -ende | 01, 12, 15 (Ablauf der App ohne Treiber); Test-VM: Autostart, Abmelden, Neustart |
 
 ## Builds
 
@@ -262,12 +264,12 @@ dotnet run --project tests/SnitchBox.UiTests -c Release
 |---|---|
 | Core, App und Tests, Debug und Release (sauberer Neuaufbau) | erfolgreich, 0 Compilerwarnungen |
 | `SnitchBox.exe` (eine Datei, .NET Desktop Runtime 10) | erfolgreich |
-| `SnitchBox-Standalone` (ohne .NET-Installation) | erfolgreich |
+| `SnitchBox-Standalone` (ohne .NET-Installation) | erfolgreich, in der Test-VM gestartet |
 | `SnitchBoxStart.exe` (nativer Starter, C++) | erfolgreich, 0 Warnungen (`/W4 /WX`) |
 | `SnitchBox-Setup.exe` (.NET Framework, C# 5) | erfolgreich, 0 Warnungen (`-warn:4`); enthält App, Starter und alle Sprachen |
 | ARM64-Testbuild (testsignierter Treiber, nur für Testgeräte) | erfolgreich gebaut, **nicht ausgeführt** |
 
-Schlusslauf am 27. Dezember 2026: `build-windows.ps1` baute Build 52 ohne Fehler; beide Testprogramme liefen darin mit und bestanden. Verglichen per SHA-256 enthält
+Schlusslauf am 29. Dezember 2026: `build-windows.ps1` baute Build 53 ohne Fehler; beide Testprogramme liefen darin mit und bestanden. Verglichen per SHA-256 enthält
 jedes Setup genau die Programme, die neben ihm liegen. In keiner Programmdatei stehen Pfade des Entwicklungsrechners.
 
 **Verbleibende Warnungen.** Keine vom Compiler. Beim Veröffentlichen kann `NU1900` erscheinen: NuGet erreicht dann seine Datenbank mit Sicherheitshinweisen
@@ -339,17 +341,80 @@ zusätzlichen Prüfungen werden alle 16 erkannt.
 Ausnahme, die längste Wartezeit im Paketweg lag bei 34 ms. Geschlossene Fenster werden freigegeben. Neu sind ein Zeitgeber im Hintergrund (alle zwei
 Sekunden, meist ohne Arbeit) und ein wartender Faden für das Ende-Ereignis.
 
+## Prüfung in der Test-VM
+
+Zwei virtuelle Maschinen unter Hyper-V: ein frisches Windows 11 Enterprise 26H2 für SnitchBox und daneben ein kleines „Internet“ mit DNS, Servern für IPv4 und
+IPv6, einem DNS-Alias, der Adresse einer Blockliste und dem anderen Ende eines VPN-Tunnels. Am Entwicklungsrechner änderte sich dabei nichts. Alles lief zuerst
+mit Build 52 und nach den Korrekturen noch einmal mit dem endgültigen Build 53. Wo es darauf ankam, lief zum Vergleich auch Build 51.
+
+| Bereich | Ergebnis |
+|---|---|
+| Erste Installation, still | Ohne .NET und ohne Internet: Fehler nach 1,6 s mit richtiger Meldung, nichts bleibt zurück. Mit Internet lädt das Setup die .NET-Laufzeit und ist nach 16 s fertig. |
+| Installation im Fenster | Mit dem Laden der .NET-Laufzeit 28 s; Verknüpfungen, Autostart ohne Rückfrage der Benutzerkontensteuerung, Eintrag unter „Installierte Apps“, Begrüßung beim ersten Start |
+| Standalone-Fassung | Läuft auf dem frischen Windows ohne .NET, Begrüßung nach 4 s; Nachfrage, Urteile (TCP und UDP, IPv4 und IPv6) und Beenden wie bei der installierten Fassung. Das Setup löst sie im laufenden Betrieb ab, Regeln und Einstellungen bleiben unverändert. Im Warnmodus hielt ihr Filter das Laden der .NET-Laufzeit auf; der zweite Anlauf ohne Filter gelang (24 s aus). |
+| Aktualisierung bei laufendem Filter | Von Build 50, 51 und 52, im Fenster oder still: Regeln, Einstellungen, Listen und Verlauf unverändert, Filter 2 bis 7 s aus. Zurück auf 51 gehen ebenfalls keine Daten verloren. Als SYSTEM: fertig nach 3 bis 6 s, Filter aus bis zur nächsten Anmeldung (siehe „Bekannte Grenzen“). |
+| Störungen beim Setup | Datei gesperrt: Der alte Stand filtert nach 5 s wieder. Setup mitten im Austausch abgeschossen oder Strom weg: Ein zweiter Lauf richtet alles. SnitchBox hängt: nach 15 s hart beendet, Setup wird fertig. |
+| Entfernen | Im Fenster und still, mit und ohne Daten, auch bei hängendem SnitchBox. Behaltene Regeln sind nach neuer Installation unverändert da. Nur die geladene Treiberdatei bleibt bis zum Neustart. |
+| Bestehende Verbindungen | 04 und 07 wie oben beschrieben |
+| Treiber endet unerwartet | Meldung nach höchstens 3 s, das Netz bleibt frei, „Ja“ startet den Filter neu. Fallen nur die Socket-Ereignisse oder der Zähler aus, filtert SnitchBox weiter und vermerkt es im Protokoll. |
+| Nachfrage, gesperrte `config.json` | Die erste Nachfrage erscheint höchstens 0,5 s nach dem Versuch, auch während des Programmstarts. Übernimmt inzwischen ein anderes Programm den Port, bekommt es eine eigene. Gesperrte Datei beim Start und beim Speichern: wie unter 01 beschrieben, keine Regel geht verloren. |
+| „Internet sperren“, VPN | Umschalten trennt bestehende Verbindungen ins Internet (IPv4 und IPv6), das lokale Netz bleibt. Mit verbundenem VPN erscheint die Rückfrage mit dessen Namen: „Nein“ ändert nichts, „Ja“ trennt auch die Verbindung im Tunnel sofort. |
+| Netzwerkwechsel | „Zuhause“ nach rund 5 s, „Unterwegs“ nach der Wartezeit von 60 s, wieder „Zuhause“ nach rund 10 s; es gelten jeweils die Regeln des Profils. |
+| Abmelden, Anmelden, Neustart | Trefferzahlen und Verlauf sind gesichert, der Filter läuft 6 s nach dem Abmelden in der neuen Sitzung wieder, nach einem Neustart 4 s nach dem Erscheinen des Desktops. |
+| Benachrichtigung, Infobereich | Der Hinweis, dass eine Blockliste Windows Update sperrt, erscheint und bleibt in der Mitteilungszentrale. Das Symbol kommt nach einem Absturz des Explorers wieder. |
+| Dauerlauf unter Last | Fünf Minuten mit drei Programmen: Das verbotene bekam bei 2161 Versuchen keine Verbindung und kein UDP-Paket durch, die beiden erlaubten 3842 Verbindungen und 4256 UDP-Pakete. SnitchBox brauchte rund 5 % eines Kerns; kein Fehler im Protokoll. |
+| Speicher auf Dauer | 42 Minuten mit 257.000 Verbindungen am selben Prozess: Der eigene Speicher wächst anfangs von 36 auf 50 bis 65 MB, weil SnitchBox sich für die Datenmengen bis zu 50.000 Verbindungen merkt, und pendelt dann darum. Im Kern allein bleiben es von 100.000 bis zu einer Million nachgestellter Verbindungen gleichmäßig 9,5 MB. |
+| Durchsatz | Ohne SnitchBox 7 bis 19 GBit/s, mit Build 51 1,0 bis 1,8, mit Build 52 1,1 bis 1,8, mit Build 53 1,2 bis 2,2 (siehe „Bekannte Grenzen“) |
+| Echte Bildschirme | 1024 × 768 (100 %), 1366 × 768 (125 %), 1920 × 1080 (150 %), 1920 × 1200 (200 %): alles lesbar und erreichbar |
+
+### Dabei gefunden und behoben
+
+| Gefunden | Folge | Jetzt |
+|---|---|---|
+| Gemerktes Urteil und wartende Nachfrage gehörten zum lokalen Port, nicht zum Programm (alle Fassungen) | Benutzte ein verbotenes Programm binnen 30 s (TCP) oder 2 min (UDP) denselben Port zum selben Ziel wie vorher ein erlaubtes, kam es durch – umgekehrt war ein erlaubtes gesperrt | Beides gehört zu Port **und** Programm; wechselt der Besitzer, wird neu entschieden. In der VM 16 von 16 Fällen richtig, mit Build 51 und 52 keiner. Mehr dazu unter „Wem gehört ein Port?“ |
+| Meldung des Starters mit zerstörtem „ß“ (seit Build 50) | „SnitchBox lieÃŸ sich nicht starten“ | richtige Zeichen und ein Hinweis, was zu tun ist; mit falscher Einstellung bricht der Bau ab |
+| Leerer Programmordner nach gescheiterter erster Installation | Rest auf der Platte | wird entfernt |
+| Unerwartetes Ende des Zählers stand nirgends | Datenmengen blieben ohne Erklärung stehen | Eintrag im Protokoll |
+| Listenzeilen, Betriebsarten, die vier Bereiche, Auswahl- und Textfelder ohne lesbaren Namen | Vorleseprogramme sagten „SnitchBox.RuleRow“ oder nichts | alle haben einen |
+| Einträge der Klapplisten reagierten nur auf dem Text | Ein Klick daneben tat nichts, die Liste blieb offen | die ganze Zeile reagiert |
+| Bildlaufleiste im Regeleditor über dem Rand von „Wählen …“ und Zielfeld (niedrige Bildschirme) | Rand verdeckt | eigener Platz, auch im Warnfenster |
+
+Jeder dieser Fehler hat eine dauerhafte Prüfung bekommen, die ohne die Korrektur fehlschlägt: mit dem Quellstand von Build 52 sind es 22 Kern-Prüfungen (18 zum
+Port, 4 zum Setup), 11 von 15 Vorlesenamen und 20 von 32 Klickflächen. Ausgenommen ist das Ende des Zählers; das ist nur in der VM nachgestellt.
+
+### Wem gehört ein Port?
+
+Davon hängt ab, wessen Regeln für ein Paket gelten. Die Zuordnung ist neu (`src/SnitchBox.Core/Ports.cs`) und wurde deshalb gesondert geprüft. Das brachte Fehler im
+eigenen Entwurf ans Licht; alle sind behoben und haben eine dauerhafte Prüfung:
+
+- **Erste unabhängige Prüfung.** IPv4- und IPv6-Ports mit derselben Nummer galten als einer; ein verbotenes Programm konnte so die Erlaubnis eines anderen bekommen.
+- **Echter Treiber.** Wechselten sich zwei Programme ohne Pause am selben Port ab, verrutschte die Zuordnung bei UDP dauerhaft um eines: Das verbotene kam mit 229
+  von 300 Paketen durch. Seitdem zählt, wer den Port zum Zeitstempel des Pakets hielt. Jetzt kommen vom erlaubten alle 300 durch, vom
+  verbotenen keines (UDP und TCP, IPv4 und IPv6).
+- **Zweite unabhängige Prüfung.** Teilt sich ein verbotenes Programm einen UDP-Port mit einem erlaubten (etwa 5353 mit Windows), ging es nach einer Regeländerung
+  oder zwei Minuten Stille dauerhaft als das erlaubte durch, wenn es mehr als 32 Gegenstellen hatte. Ein Rückstand der Treiber-Ereignisse löste sich ab etwa
+  20.000 Ereignissen je Sekunde nicht mehr auf. Kam eine Meldung sehr spät, gab es statt eines Urteils eine Nachfrage zu einem „unbekannten Programm“.
+- **Dritte unabhängige Prüfung.** Hielten zwei Programme einen UDP-Port schon vor dem Filterstart und kam ein drittes dazu, dessen Meldung sich verspätete, konnte ein
+  verbotenes dauerhaft als das andere durchgehen. Auch das letzte Paket vor dem Schließen zählte mitunter zum anderen Programm.
+- **Messung der Treiber-Ereignisse.** Blockiert die Windows-Firewall eine TCP-Verbindung, meldet Windows deren Ende nie; die Einträge dazu blieben für immer liegen.
+- **Gesteuerte Abläufe in der VM.** Gleiche Nummer in IPv4 und IPv6, ein Socket für beide, geteilte Ports, Filterstart dazwischen: 33 von 33
+  Schritten richtig.
+- **Abgleich.** Neben dem Dauerlauf verglich ein Prüfwerkzeug jede Sekunde den Stand der Zuordnung mit den Port-Tabellen von Windows. In
+  330 Sekunden mit 62.696 Ereignissen gab es keine Abweichung, die länger als 3 Sekunden bestand; die späteste Meldung kam 43 ms nach dem Vorgang.
+- **Nachgestelltes Windows.** Zwei Zufallstests mischen Öffnen, Schließen, Senden, Empfangen, geteilte Ports, Filterstarts, verspätete Meldungen, Regeländerungen und
+  neu vergebene Prozessnummern und vergleichen jedes Urteil mit dem wahren Absender. 400 Abläufe gehören zu jedem Testlauf; einmalig waren es 72.000 mit 14,8
+  Millionen Paketen, ohne Abweichung. Ausgenommen ist nur der Moment, in dem die Meldung zum Besitzerwechsel noch unterwegs ist (siehe „Bekannte Grenzen“). Dieser Test fand noch
+  eine Lücke bei TCP: Das letzte Paket des nächsten Besitzers konnte nach den Regeln des vorigen beurteilt werden, solange die Meldung zu seiner Verbindung ausstand.
+- **Absichtliche Fehler.** 96 Fehler, einzeln in Zuordnung und Urteil eingebaut: Jeder fällt mindestens einer Kern-Prüfung auf.
+- **Tests unter Last.** Acht Testläufe gleichzeitig: Zuerst fiel mitunter eine Prüfung durch, weil der vorige Abschnitt im Hintergrund noch speicherte – ein Fehler der
+  Tests, nicht des Programms. Seitdem wartet jeder Abschnitt darauf; danach bestanden 96 von 96 Läufen.
+
 ## Nicht geprüft
 
-Auf dem Entwicklungsrechner wurden Treiber, Installation und Netzwerkeinstellungen bewusst nicht angefasst, eine Test-VM stand nicht bereit. Offen sind:
-
-1. Echte Installation, Aktualisierung von Build 50/51, Abbruch mitten im Austausch, Deinstallation, stiller Lauf und Lauf als SYSTEM.
-2. Filterbetrieb mit geladenem Treiber: Trennen bestehender Verbindungen nach Fristablauf (04) und Listenaktualisierung (07), unerwartetes Ende des
-   Treibers (V2).
-3. VPN: Nachfrage beim Umschalten auf „Internet sperren“ mit verbundenem VPN, Netzwerkwechsel im Betrieb.
-4. Start beim Anmelden, Abmelden und Herunterfahren, Benachrichtigungen im Infobereich.
-5. Echte Bildschirme mit mehreren Skalierungen; geprüft sind die entsprechenden Fenstergrößen bei 100 und 175 %.
-6. Ausführung auf Windows für ARM und der Bau unter macOS (`build-windows.sh`).
+1. Ausführung auf Windows für ARM und der Bau unter macOS (`build-windows.sh`).
+2. VPN-Programme mit eigenem Filter oder „Kill-Switch“; geprüft ist ein Tunnel aus Windows-Bordmitteln.
+3. Mehrere Bildschirme mit unterschiedlicher Skalierung gleichzeitig, WLAN (die VM hat nur Kabelnetz).
+4. Betrieb über Tage und neben anderen Firewalls oder Virenscannern als dem von Windows.
 
 ## Bekannte Grenzen
 
@@ -368,6 +433,16 @@ Auf dem Entwicklungsrechner wurden Treiber, Installation und Netzwerkeinstellung
 - **Setup.** Build 51 und älter kennen die Bitte zum Beenden nicht und werden wie bisher hart beendet. Wieder gestartet wird nur, was im Programmordner
   liegt; bei einer Fassung aus einem anderen Ordner sagt die Meldung, dass der Filter aus ist. Als SYSTEM installiert (Softwareverteilung), startet
   SnitchBox erst bei der nächsten Anmeldung.
+- **Port wechselt den Besitzer.** Ob ein gemerktes Urteil noch gilt, erfährt SnitchBox aus den Meldungen des Treibers. Bis die eintrifft (gemessen unter 1 ms, unter
+  Last höchstens 43 ms), kann ein UDP-Paket noch nach den Regeln des vorigen Besitzers beurteilt werden, sofern es an dieselbe Gegenstelle geht. Danach stimmt es
+  wieder. Meldet der Treiber gar nichts, dauert es gut eine Sekunde.
+- **Geteilter UDP-Port und eine Meldung, die länger als 15 ms braucht.** Dann kann das erste Paket an eine neue Gegenstelle oder das letzte vor dem Schließen zum
+  anderen Programm an diesem Port zählen. Schon das nächste stimmt wieder – außer das Programm hat dazwischen mehr als 32 andere Gegenstellen angesprochen; dann
+  bleibt es bei dieser einen dabei.
+- **Zwei Programme am selben UDP-Port und mit derselben Gegenstelle** lassen sich nicht unterscheiden. Dann zählt, wer sich zuletzt verbunden hat, bei Multicast und
+  Empfangenem, wer den Port am längsten hält. Dasselbe gilt für geteilte Ports, deren Verbindungen alle schon vor dem Filterstart bestanden.
+- **Durchsatz.** Der Zähler der Datenmengen bekommt jedes Paket noch einmal vorgelegt und begrenzt damit den Durchsatz (Werte unter „Prüfung in der Test-VM“). Das war
+  in jeder Fassung so; ohne ihn lief rund das Dreifache durch. Für die meisten Internetanschlüsse genügt es, im schnellen Heimnetz ist es spürbar.
 - **Unverändert, nur beobachtet.** Eine stille Aktualisierung (`/quiet`, winget) richtet Startmenü-Verknüpfung und Autostart neu ein und entfernt die
   Desktop-Verknüpfung, auch wenn der Nutzer das anders eingestellt hatte. Die orange Schrift für „fragt nach“ hat auf hellem Grund wenig Kontrast (rund 2,5 : 1).
 
@@ -375,26 +450,24 @@ Auf dem Entwicklungsrechner wurden Treiber, Installation und Netzwerkeinstellung
 
 | Bereich | Dateien |
 |---|---|
-| Regeln, Urteile, Ablauf im Kern (`src/SnitchBox.Core/`) | `Engine.cs`, `Matching.cs`, `Cleanup.cs`, `Model.cs`, `LsRules.cs`, `Blocklists.cs`, `History.cs`, `Packets.cs`, `Basics.cs`, `WindowsProcesses.cs`, `SnitchBox.Core.csproj` |
+| Regeln, Urteile, Ablauf im Kern (`src/SnitchBox.Core/`) | `Engine.cs`, `Matching.cs`, `Cleanup.cs`, `Model.cs`, `LsRules.cs`, `Blocklists.cs`, `History.cs`, `Packets.cs`, `Basics.cs`, `WindowsProcesses.cs`, `SnitchBox.Core.csproj`, neu: `Ports.cs` |
 | Übersetzungen | `src/SnitchBox.Core/Lang/_source.json` und zehn Sprachdateien (`fr es it pt pl tr ru ja zh ko`) |
-| App (`src/SnitchBox/`) | `App.cs`, `FilterService.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs`, `Networks.cs`, `GeoData.cs`, `RuleEditorWindow.xaml`, `TraceWindow.xaml`, `Styles.xaml`, `SnitchBox.csproj`, neu: `SplitPanel.cs` |
-| Setup | `installer/Setup.cs`, neu: `installer/SafeInstall.cs` |
-| Tests | `Program.cs`, `GeoTraceTests.cs`, `SnitchBox.Tests.csproj`; neu: `ReportTests*.cs` (11 Dateien), `InstallerTests.cs`, `TestPackets.cs` und das Projekt `tests/SnitchBox.UiTests/` |
-| Bau und Dokumentation | `BUILD_NUMBER` (51 → 52), `build-windows.ps1`, `scripts/extract_strings.py`, `README.md`, `README.de.md`, `docs/RE-NOTES.md`, `docs/RE-NOTES.de.md`, dieser Bericht |
+| App (`src/SnitchBox/`) | `App.cs`, `FilterService.cs`, `Native.cs`, `MainWindow.xaml`, `MainWindow.xaml.cs`, `Networks.cs`, `GeoData.cs`, `AlertWindow.xaml`, `AlertWindow.xaml.cs`, `RuleEditorWindow.xaml`, `RuleEditorWindow.xaml.cs`, `TraceWindow.xaml`, `TraceWindow.xaml.cs`, `Styles.xaml`, `SnitchBox.csproj`, neu: `SplitPanel.cs` |
+| Setup, Starter | `installer/Setup.cs`, neu: `installer/SafeInstall.cs`; `launcher/SnitchBoxStart.cpp`, `launcher/build-launcher.cmd` |
+| Tests | `Program.cs`, `GeoTraceTests.cs`, `SnitchBox.Tests.csproj`; neu: `ReportTests*.cs` (14 Dateien), `FakeWindows.cs`, `InstallerTests.cs`, `TestPackets.cs` und das Projekt `tests/SnitchBox.UiTests/` |
+| Bau und Dokumentation | `BUILD_NUMBER` (51 → 53), `build-windows.ps1`, `scripts/extract_strings.py`, `README.md`, `README.de.md`, `docs/RE-NOTES.md`, `docs/RE-NOTES.de.md`, dieser Bericht |
 
 Neue Abhängigkeiten gibt es keine, das Format von `config.json`, Listen und Verlauf bleibt lesbar für ältere Fassungen.
 
 ## Veröffentlichungsreife
 
-**Bereit für den eigenen Test auf dem Entwicklungsrechner, noch nicht für die Veröffentlichung.**
+**Aus Sicht aller hier möglichen Prüfungen bereit für die Veröffentlichung.**
 
-Dafür spricht: Alle Befunde sind nachgestellt, behoben und mit dauerhaften Tests abgesichert; alte Tests und Vergleiche mit Build 51 zeigen keine unbeabsichtigte
-Änderung; vorhandene Konfigurationen werden unverändert gelesen. Dagegen spricht nur, was hier nicht geprüft werden konnte. Vor einer Veröffentlichung gehören in
-eine Test-VM:
+Alle Befunde sind nachgestellt, behoben und mit dauerhaften Tests abgesichert. Installation, Aktualisierung, Rückkehr und Entfernen, der Filterbetrieb mit dem echten
+Treiber, VPN, Netzwerkwechsel sowie An- und Abmelden sind auf einem frischen Windows geprüft; vorhandene Konfigurationen werden unverändert gelesen. Die
+Aktualisierung lohnt sich für alle: Der Fehler mit dem wiederverwendeten Port steckt in jeder früheren Fassung.
 
-1. Aktualisierung von Build 51 auf 52 mit laufendem Filter, über das Fenster und mit `/quiet`; danach Deinstallation.
-2. Eine befristete Erlaubnis über einem Verbot ablaufen lassen und eine Blockliste aktualisieren, während eine betroffene Verbindung besteht: Sie muss getrennt werden.
-3. „Internet sperren“ mit verbundenem VPN, Wechsel des Netzwerks, An- und Abmelden mit Autostart.
-4. Einmal einen Tag im Alltag, mit Blick in `%ProgramData%\SnitchBox\log.txt`.
+Empfehlenswert, aber keine Voraussetzung: vorher einen Tag im eigenen Alltag laufen lassen und danach in `%ProgramData%\SnitchBox\log.txt` schauen. Die ARM-Fassung bleibt
+ein Testbuild und gehört nicht in eine Veröffentlichung.
 
-Wer Build 52 ausprobiert und zurück möchte, sichert vorher `config.json` (siehe „Bekannte Grenzen“).
+Wer zu Build 51 oder älter zurück möchte, sichert vorher `config.json` (siehe „Bekannte Grenzen“).

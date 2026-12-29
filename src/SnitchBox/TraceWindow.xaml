@@ -81,7 +81,7 @@
             </StackPanel>
             <Button x:Name="StartButton" DockPanel.Dock="Right" Padding="16,5" Margin="10,0,0,0" IsDefault="True" Click="Start_Click"
                     Content="{l:L de='Verfolgen', en='Trace'}"/>
-            <TextBox x:Name="TargetBox" VerticalContentAlignment="Center" MinWidth="200"
+            <TextBox x:Name="TargetBox" AutomationProperties.Name="{l:L de='Adresse oder Name, z. B. 1.1.1.1 oder example.com', en='Address or name, e.g. 1.1.1.1 or example.com'}" VerticalContentAlignment="Center" MinWidth="200"
                      ToolTip="{l:L de='Adresse oder Name, z. B. 1.1.1.1 oder example.com', en='Address or name, e.g. 1.1.1.1 or example.com'}"/>
         </DockPanel>
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" Margin="2,0,0,8" TextWrapping="Wrap"/>

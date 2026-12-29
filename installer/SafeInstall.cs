@@ -51,11 +51,19 @@ namespace SnitchBoxSetup
             {
                 // SnitchBox kann den Download selbst aufhalten („alles verbieten“, „Internet sperren“, eine Regel): dann einmal ohne Filter versuchen,
                 // aber nur, wenn es sich danach wieder starten lässt.
-                if (!pc.Running || !pc.CanStart || !(e.InnerException is WebException)) throw new InstallException(e, Unchanged + AppState(pc, wasRunning));
+                if (!pc.Running || !pc.CanStart || !(e.InnerException is WebException))
+                {
+                    files.Discard(); // zum Laden der Laufzeit entsteht der Programmordner schon
+                    throw new InstallException(e, Unchanged + AppState(pc, wasRunning));
+                }
                 Halt(pc, files);
                 stopped = true;
                 try { pc.Provide(); }
-                catch (Exception again) { throw new InstallException(again, Unchanged + Restart(pc, true)); }
+                catch (Exception again)
+                {
+                    files.Discard();
+                    throw new InstallException(again, Unchanged + Restart(pc, true));
+                }
             }
             try { pc.Prepare(files); }
             catch (Exception e)
@@ -215,10 +223,13 @@ namespace SnitchBoxSetup
             return ok;
         }
 
-        /// <summary>Nach einem Fehler: die nicht gebrauchten neuen Dateien löschen. Alte bleiben liegen, falls eine nicht an ihren Platz zurückkam.</summary>
+        /// <summary>Nach einem Fehler: die nicht gebrauchten neuen Dateien löschen, nach einer ersten Installation auch den dann leeren Ordner.
+        /// Alte Dateien bleiben liegen, falls eine nicht an ihren Platz zurückkam.</summary>
         public void Discard()
         {
             foreach (var e in _entries) Delete(e.Fresh);
+            try { if (Directory.Exists(_dir) && Directory.GetFileSystemEntries(_dir).Length == 0) Directory.Delete(_dir); }
+            catch (Exception) { } // ein leerer Ordner stört nicht
         }
 
         /// <summary>Nach dem Austausch: die alten Fassungen löschen, auch Reste eines früher unterbrochenen Setups.</summary>

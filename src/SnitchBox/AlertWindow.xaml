@@ -26,7 +26,7 @@
             </Grid>
             <TextBlock x:Name="WaitingText" Margin="0,12,0,0" Style="{StaticResource Dim}" HorizontalAlignment="Center"/>
         </StackPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <ScrollViewer x:Name="ContentPage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel>
         <!-- Wer will wohin -->
         <DockPanel>
@@ -67,7 +67,7 @@
         <StackPanel x:Name="ScopePanel"/>
         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
             <TextBlock Text="{l:L de='Gültigkeit', en='Lifetime'}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0"/>
-            <ComboBox x:Name="LifetimeBox" Width="230"/>
+            <ComboBox x:Name="LifetimeBox" AutomationProperties.Name="{l:L de='Gültigkeit', en='Lifetime'}" Width="230"/>
         </StackPanel>
         <TextBlock x:Name="UnknownHint" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,10,0,0" Style="{StaticResource Dim}"/>
         </StackPanel>

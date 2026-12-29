@@ -805,7 +805,49 @@ German): docs/PRUEFBERICHT-FEHLERBEHEBUNG.md.
   the installation) and 650 checks of the user interface (tests/SnitchBox.UiTests: real windows on a hidden desktop, without the driver and with
   their own data folder; 12 languages, light and dark, four window sizes). build-windows.ps1 runs both. 41 new texts in all languages.
 
+## Build 53 – findings from the test VM
+Build 52 ran in a Hyper-V VM with the real driver, a second VM as the remote side and Build 51 for comparison. Results and measurements (in German):
+docs/PRUEFBERICHT-FEHLERBEHEBUNG.md, “Prüfung in der Test-VM”.
+- **A verdict belongs to port and program:** FlowKey only knows the port and the remote. When another program took over the same local port while
+  the verdict was remembered (TCP 30 s, UDP 120 s, extended by every packet), it applied to the new one too – a denied program got through. Flow and
+  waiting question now carry their owner (PortOwner). IProcessLookup.PortVersion changes as soon as the port may have changed hands; only then does
+  FirewallEngine.StillOwned look the owner up again. When a question gives up its port it stays open, but the new attempt is judged on its own
+  (Abandon).
+- **Who owns a port (Ports.cs):** IPv4 and IPv6 are separate ports, and several programs can share a UDP port. What counts is who connected to the
+  remote; the driver reports that for UDP as well. Packets and events arrive through separate handles, sometimes one first, sometimes the other.
+  Both carry time stamps of the same clock, and a packet never originates before its socket connected nor after it was closed. So the question is
+  always asked for the time of the packet. The first attempt assigned packets to events in order and, with the real driver, slipped by one program
+  for good.
+- **What the events do not tell:** the driver does not report sockets from before the filter started; they only appear in the port table. A program
+  whose connections are all recorded is ruled out as the sender, otherwise the table decides. If table and events contradict each other, an event is
+  under way: the search waits at most 15 ms, and at most a tenth of the time overall. If none arrives, the remembered program stays the sender as
+  long as it is still on the port; if nobody holds it, the table is read once more. When the events lag behind by more than 100 ms, the table takes
+  precedence; they are still processed, in order. The mapping only has to start over when the driver may have dropped events.
+- **Shared UDP port:** Windows reports a connection to a remote only once. When a verdict becomes invalid (rules changed, two minutes of silence),
+  the engine therefore searches on with the program it was made for; as long as that one holds the port, it remains the sender. 32 connections are
+  recorded per port. A program with more of them only displaces its own, and from then on it is the most likely sender to unknown remotes.
+- **Measured socket events (Windows 11 26300, WinDivert 2.2.2):** UDP: BIND, then one CONNECT with the same endpoint per new remote, and two CLOSE
+  when closing. Every packet WinDivert injects again shows up once more as CONNECT with PID 4 and a foreign endpoint; that is not an owner. A socket
+  for both address families reports BIND for IPv4 and IPv6 with the same number. TCP: BIND, CONNECT with an endpoint of its own (the bound socket is
+  given as ParentEndpoint), one CLOSE each. A listener for both families reports LISTEN for IPv6 only. When another filter blocks the connection,
+  such as Windows Firewall, no CLOSE ever follows for it: outgoing only that of the socket, incoming none at all after the ACCEPT. TCP connections
+  therefore count towards their socket; otherwise entries would stay forever. The driver does not report a failed bind.
+- **Its test:** FakeWindows.cs imitates sockets, port tables and events. Two random tests check random sequences, every packet against its true
+  sender: “Sockets: Zufall” with shared ports, “Zufall mit Rückstand und Regeländerungen” with late or missing events. For longer runs it is enough
+  to change the seeds there.
+- **Starter:** the source is UTF-8 without a BOM; without `/utf-8` the compiler read it as Windows-1252 and garbled the “ß” of the German message. A
+  static_assert prevents a repeat. If SnitchBox.exe is missing (interrupted setup), the message now names the next step.
+- **Setup:** if the first installation fails, the program folder created for it disappears as well (FileSwap.Discard only deletes it when it is
+  empty).
+- **Counter:** if its driver handle ends unexpectedly, the log says so (so far only the data volumes stopped).
+- **Screen readers:** list rows have a ToString(); sections, drop-downs and text boxes have an AutomationProperties.Name.
+- **Small screens:** rule editor and alert window leave room for the scroll bar (Ui.SpareScrollBar); Windows 11 otherwise puts it on top of the
+  content.
+- **Drop-downs:** the Windows 11 template has no surface next to the text of an entry, so clicks there went nowhere. Styles.xaml adds one.
+
 ## Open
+- The counter reads every packet and thereby limits the throughput (test VM: about 1.5 Gbit/s, about 4 without it). To look into: another way to
+  count volumes.
 - SNI evaluation with DoH; recognize DoH/DoT servers (encrypted DNS bypasses host names and blocklists).
 - Names from the TLS handshake (SNI) as a choice among the DNS names of an address, so that shared addresses become unambiguous (Build 47).
 - Deliberately not implemented (user’s decision): protection while SnitchBox is not running (persistent WFP filters at boot time).

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.IO;
 using System.Net.NetworkInformation;
 using System.Reflection;
@@ -22,32 +21,20 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         "(outbound and ((tcp.Syn and !tcp.Ack) or udp)) or (inbound and ((tcp.Syn and !tcp.Ack) or udp.SrcPort == 53))",
     ];
 
-    // Socket-Ereignisse: lokaler Port → Prozess und Zeitpunkt des Ereignisses (QueryPerformanceCounter, wie WinDivert).
-    private readonly ConcurrentDictionary<(bool Tcp, ushort Port), (int Pid, long Time)> _portOwners = new();
-    // Kürzlich geschlossene Sockets (Environment.TickCount64): für Pakete und Datenmengen, die erst danach ausgewertet werden.
-    private readonly ConcurrentDictionary<(bool Tcp, ushort Port), (int Pid, long Tick)> _recentlyClosed = new();
+    // Lokaler Port → Programm, aus den Socket-Ereignissen des Treibers und den Port-Tabellen.
+    private readonly PortOwners _ports = new(new WindowsPortTable());
     // Lauschende TCP-Ports für eingehende Verbindungen: aus der Port-Tabelle, ergänzt um LISTEN-Ereignisse.
     private Dictionary<(bool V6, ushort Port), int>? _listeners;
-    // Rückstand der Socket-Ereignisse (QPC-Takte zwischen Ereignis und Verarbeitung). Hinken sie hinterher (z. B. weil ein
-    // Programm sie flutet), gelten weder frische Einträge noch „kürzlich geschlossen“ – dann entscheidet nur die Port-Tabelle.
-    private long _socketLag;
-    private static readonly long LagLimit = Stopwatch.Frequency / 10;
     private long _listenersTick;
     private bool _listenersDirty;
     private readonly object _listenGate = new();
     private readonly object _dnsRefreshGate = new();
     private long _lastDnsRefresh;
-    private static readonly long FreshEvent = Stopwatch.Frequency * 2;
-    // Windows-Kern. Socket-Ereignisse melden ihn auch für Sockets gewöhnlicher Programme, wenn Windows das Ereignis nicht im Prozess
-    // auslöst (gemessen in einer VM mit Windows 11 26300: QUIC/UDP von Chrome kam als PID 4 an). Dann wäre der Verkehr „System“ – und
-    // die Werksregel „System darf zu jedem Server“ ließe ihn an den Regeln für das Programm vorbei. PID 4 aus einem Ereignis gilt daher
-    // nur, wenn auch die Port-Tabelle nichts anderes sagt.
-    private const int SystemPid = 4;
     private readonly ConcurrentDictionary<int, (string Path, long Tick)> _paths = new();
     private IntPtr _net = WinDivert.Invalid, _sock = WinDivert.Invalid, _meter = WinDivert.Invalid;
     private Thread? _netThread, _sockThread, _meterThread, _commitThread;
     // Bytes je lokalem Port seit der letzten Auswertung (Down, Up); der Zähl-Thread füllt, der Auswerte-Thread leert.
-    private Dictionary<(bool Tcp, ushort Port), (long Down, long Up)> _portBytes = [];
+    private Dictionary<(bool Tcp, bool V6, ushort Port), (long Down, long Up)> _portBytes = [];
     // Dasselbe je Verbindung (Gegenadresse, lokaler Port, Gegenport, Protokoll) für die Datenmengen je Gegenstelle.
     private Dictionary<FlowId, (long Down, long Up)> _flowBytes = [];
     private const int MaxFlowsPerInterval = 65536;
@@ -471,10 +458,11 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 RefreshDnsServers();
                 NetworkChange.NetworkAddressChanged += OnNetworkChanged;
                 _dnsTimer = new Timer(_ => RefreshDnsServers(), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
-                Volatile.Write(ref _socketLag, 0);
+                _ports.Reset(events: _sock != WinDivert.Invalid);
                 var run = ++_run;
                 _netThread = StartThread(() => Watch(run, receive), "SnitchBox.Network", ThreadPriority.AboveNormal);
-                if (_sock != WinDivert.Invalid) _sockThread = StartThread(SocketLoop, "SnitchBox.Sockets");
+                // Vor dem Paket-Thread an der Reihe: Zu jedem Paket soll das Ereignis, das sein Programm nennt, schon ausgewertet sein.
+                if (_sock != WinDivert.Invalid) _sockThread = StartThread(SocketLoop, "SnitchBox.Sockets", ThreadPriority.Highest);
                 if (_meter != WinDivert.Invalid)
                 {
                     _meterThread = StartThread(MeterLoop, "SnitchBox.Meter");
@@ -667,7 +655,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 }
                 var verdict = Verdict.Pass;
                 byte[]? reply = null;
-                var meta = new PacketMeta(addr.Outbound, addr.IPv6, addr.IfIdx, addr.SubIfIdx, addr.Flags | Captured);
+                var meta = new PacketMeta(addr.Outbound, addr.IPv6, addr.IfIdx, addr.SubIfIdx, addr.Flags | Captured, addr.Timestamp);
                 try
                 {
                     verdict = engine.Process(new ReadOnlySpan<byte>(p, (int)len), meta, out reply);
@@ -687,6 +675,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
     private void SocketLoop()
     {
         var failures = new ReceiveFailures();
+        var seen = 0;
         while (!_stop)
         {
             uint len;
@@ -697,8 +686,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 if (_stop) break;
                 if (code is 232 or 6 or 995 || failures.Lasting(Environment.TickCount64))
                 {
-                    // Ab jetzt altern die gemerkten Zuordnungen: Nur noch die Port-Tabellen gelten.
-                    Volatile.Write(ref _socketLag, long.MaxValue);
+                    _ports.Reset(events: false);
                     Log.Write($"Socket-Ereignisse enden unerwartet (Fehler {code}) – Prozesse werden nur über die Port-Tabellen ermittelt");
                     break;
                 }
@@ -706,42 +694,20 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 continue;
             }
             failures.Clear();
-            Volatile.Write(ref _socketLag, Stopwatch.GetTimestamp() - addr.Timestamp);
-            if (addr.Protocol is not (6 or 17) || addr.LocalPort == 0) continue;
-            var tcp = addr.Protocol == 6;
-            var key = (tcp, addr.LocalPort);
-            var pid = (int)addr.ProcessId;
-            switch (addr.Event)
+            if (addr.ToSocketEvent() is not { } e) continue;
+            _ports.Handle(e);
+            // Den Pfad gleich nachsehen: Ein Programm, das ein Paket sendet und sofort endet, wäre beim Auswerten des Pakets schon unbekannt.
+            if (e.Kind == SocketEventKind.Bind && e.Pid != seen) PathOf(seen = e.Pid);
+            if (!e.Tcp || e.Kind is not (SocketEventKind.Listen or SocketEventKind.Close)) continue;
+            lock (_listenGate)
             {
-                case WinDivert.EventBind or WinDivert.EventConnect or WinDivert.EventListen or WinDivert.EventAccept:
-                    // PID 4 für einen Port, den schon ein Programm hält: Ereignis aus dem Kernkontext, der Besitzer bleibt.
-                    if (pid == SystemPid && _portOwners.TryGetValue(key, out var held) && held.Pid is not (0 or SystemPid)) break;
-                    _portOwners[key] = (pid, addr.Timestamp);
-                    _recentlyClosed.TryRemove(key, out _);
-                    if (tcp && addr.Event == WinDivert.EventListen)
-                        lock (_listenGate)
-                        {
-                            // Neuer Lauscher: Tabelle beim nächsten eingehenden Verbindungsaufbau neu lesen. Lauscher auf der
-                            // Wildcard-Adresse gleich eintragen (dann gibt es kein Zeitfenster ohne Nachfrage); Lauscher auf
-                            // Loopback oder einer bestimmten Adresse überlässt das der Tabelle, die das richtig unterscheidet.
-                            _listenersDirty = true;
-                            if (_listeners != null && addr.LocalIsWildcard)
-                            {
-                                _listeners[(addr.IPv6, addr.LocalPort)] = pid;
-                                if (addr.IPv6) _listeners.TryAdd((false, addr.LocalPort), pid); // vielleicht Dual-Stack
-                            }
-                        }
-                    break;
-                case WinDivert.EventClose:
-                    // Windows vergibt Ports neu. Bliebe der Eintrag stehen, könnte der nächste Besitzer des Ports – falls
-                    // sein Socket-Ereignis erst nach dem ersten Paket eintrifft – als dieses Programm durchgehen.
-                    // Entfernt wird nur, was noch demselben Prozess zugeordnet ist; für Nachzügler (Pakete und Datenmengen,
-                    // die erst nach dem Schließen ausgewertet werden) bleibt die Zuordnung einige Sekunden als „geschlossen“.
-                    if (_portOwners.TryGetValue(key, out var current) && current.Pid == pid
-                        && _portOwners.TryRemove(new KeyValuePair<(bool, ushort), (int, long)>(key, current)))
-                        _recentlyClosed[key] = (pid, Environment.TickCount64);
-                    if (tcp) lock (_listenGate) _listenersDirty = true;
-                    break;
+                // Neuer Lauscher: Tabelle beim nächsten eingehenden Verbindungsaufbau neu lesen. Lauscher auf der
+                // Wildcard-Adresse gleich eintragen (dann gibt es kein Zeitfenster ohne Nachfrage); Lauscher auf
+                // Loopback oder einer bestimmten Adresse überlässt das der Tabelle, die das richtig unterscheidet.
+                _listenersDirty = true;
+                if (e.Kind != SocketEventKind.Listen || _listeners == null || !addr.LocalIsWildcard) continue;
+                _listeners[(e.V6, e.Port)] = e.Pid;
+                if (e.V6) _listeners.TryAdd((false, e.Port), e.Pid); // vielleicht Dual-Stack
             }
         }
     }
@@ -752,8 +718,9 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         const int MaxBatch = 255;
         var buffer = new byte[2 * 1024 * 1024];
         var addrs = new WinDivertAddress[MaxBatch];
-        var local = new Dictionary<(bool, ushort), (long Down, long Up)>();
+        var local = new Dictionary<(bool, bool, ushort), (long Down, long Up)>();
         var localFlows = new Dictionary<FlowId, (long Down, long Up)>();
+        var failures = new ReceiveFailures();
         fixed (byte* p = buffer)
         fixed (WinDivertAddress* a = addrs)
         {
@@ -764,10 +731,16 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 if (!WinDivert.RecvEx(_meter, p, (uint)buffer.Length, &len, 0, a, &addrLen, IntPtr.Zero))
                 {
                     var code = Marshal.GetLastWin32Error();
-                    if (_stop || code is 232 or 6 or 995) break;
+                    if (_stop) break;
+                    if (code is 232 or 6 or 995 || failures.Lasting(Environment.TickCount64))
+                    {
+                        Log.Write($"Zähler endet unerwartet (Fehler {code}) – keine Datenmengen mehr, bestehende IPv6-Verbindungen lassen sich nicht mehr trennen");
+                        break;
+                    }
                     Thread.Sleep(1);
                     continue;
                 }
+                failures.Clear();
                 var count = (int)(addrLen / (uint)sizeof(WinDivertAddress));
                 var span = new ReadOnlySpan<byte>(p, (int)len);
                 var offset = 0;
@@ -784,7 +757,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                     offset += size;
                     if (!counted) continue;
                     var outbound = a[i].Outbound;
-                    var key = (tcp, outbound ? src : dst);
+                    var key = (tcp, a[i].IPv6, outbound ? src : dst);
                     local.TryGetValue(key, out var b);
                     local[key] = outbound ? (b.Down, b.Up + size) : (b.Down + size, b.Up);
                     // Je Verbindung (Gegenadresse, lokaler Port, Gegenport) für die Datenmengen je Gegenstelle.
@@ -823,7 +796,7 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         while (!_stop)
         {
             Thread.Sleep(1000);
-            Dictionary<(bool Tcp, ushort Port), (long Down, long Up)> taken;
+            Dictionary<(bool Tcp, bool V6, ushort Port), (long Down, long Up)> taken;
             Dictionary<FlowId, (long Down, long Up)> flows;
             lock (_meterGate)
             {
@@ -841,18 +814,12 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                 _engine?.History.AddVolumes(flows.Select(f => (f.Key, f.Value.Down, f.Value.Up)), seconds);
                 var perPath = new Dictionary<string, (long Down, long Up)>(StringComparer.OrdinalIgnoreCase);
                 // Verbindungen von vor dem Start kennt nur die Port-Tabelle von Windows; je Durchgang höchstens einmal holen.
-                Dictionary<ushort, int>? tcpTable = null, udpTable = null;
+                Dictionary<(bool V6, ushort Port), int>? tcpTable = null, udpTable = null;
                 foreach (var (key, b) in taken)
                 {
-                    var pid = _portOwners.TryGetValue(key, out var owner) ? owner.Pid : 0;
-                    if (pid == 0 && _recentlyClosed.TryGetValue(key, out var closed)) pid = closed.Pid;
-                    // Unbekannt oder „System“ aus einem Ereignis (siehe SystemPid): die Port-Tabelle entscheidet, wenn sie den Port kennt.
-                    if (pid is 0 or SystemPid)
-                    {
-                        var table = key.Tcp ? tcpTable ??= Native.PortOwners(true) : udpTable ??= Native.PortOwners(false);
-                        if (table.TryGetValue(key.Port, out var listed) && listed != 0) pid = listed;
-                    }
-                    var path = pid != 0 ? PathOf(pid) ?? "" : "";
+                    var pid = _ports.Counted(key.Tcp, key.V6, key.Port);
+                    if (pid == 0) (key.Tcp ? tcpTable ??= Native.PortTable(true) : udpTable ??= Native.PortTable(false)).TryGetValue((key.V6, key.Port), out pid);
+                    var path = pid != 0 ? PathOf(pid, recent: true) ?? "" : "";
                     perPath.TryGetValue(path, out var sum);
                     perPath[path] = (sum.Down + b.Down, sum.Up + b.Up);
                 }
@@ -865,8 +832,6 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
                     if (_engine is { } e && !e.Read(s => s.Settings.FilterEnabled)) ClearResets();
                     else PruneResets();
                 }
-                foreach (var (k, v) in _recentlyClosed)
-                    if (now - v.Tick > 10_000) _recentlyClosed.TryRemove(new KeyValuePair<(bool, ushort), (int, long)>(k, v));
             }
             catch (Exception e)
             {
@@ -891,35 +856,12 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         }
     }
 
-    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming)
-    {
-        // Eingehend zählt nur ein lauschender Socket: ein SYN an den Port einer ausgehenden Verbindung oder an einen freien
-        // Port kann keine Verbindung eröffnen. Dann gibt es nichts zu fragen (PID 0 – die Engine lässt es durch).
-        if (incoming) return Info(tcp ? ListenerOf(localPort, !remote.IsV4) : Native.OwnerOfPort(false, localPort, null, 0));
-        var key = (tcp, localPort);
-        var timely = Volatile.Read(ref _socketLag) < LagLimit;
-        var known = _portOwners.TryGetValue(key, out var owner) && owner.Pid != 0;
-        // Ein frisches Ereignis ist verlässlich, solange die Ereignisse zeitnah ankommen. Sonst könnte der Eintrag vom
-        // Vorbesitzer des Ports stammen (dessen „geschlossen“ noch in der Warteschlange steckt): dann entscheidet die
-        // Port-Tabelle – bei TCP nur die Zeile mit genau dieser Gegenstelle.
-        if (known && timely)
-        {
-            var age = Stopwatch.GetTimestamp() - owner.Time;
-            // PID 4 bestätigt erst die Port-Tabelle (siehe SystemPid).
-            if (owner.Pid != SystemPid && age >= 0 && age < FreshEvent) return Info(owner.Pid);
-        }
-        var listed = Native.OwnerOfPort(tcp, localPort, remote, remotePort);
-        if (listed != 0) return Info(listed);
-        if (known) return Info(timely ? owner.Pid : 0);
-        // Das Socket-Ereignis kann einen Wimpernschlag nach dem Paket eintreffen.
-        Thread.Sleep(15);
-        listed = Native.OwnerOfPort(tcp, localPort, remote, remotePort);
-        if (listed != 0) return Info(listed);
-        if (!timely) return Info(0);
-        if (_portOwners.TryGetValue(key, out owner) && owner.Pid != 0) return Info(owner.Pid);
-        // Schon wieder geschlossen (z. B. UDP senden und sofort schließen): die Zuordnung der letzten Sekunden.
-        return Info(_recentlyClosed.TryGetValue(key, out var closed) && Environment.TickCount64 - closed.Tick < 5000 ? closed.Pid : 0);
-    }
+    /// <summary>Eingehend zählt nur ein lauschender Socket: ein SYN an den Port einer ausgehenden Verbindung oder an einen freien Port kann keine
+    /// Verbindung eröffnen. Dann gibt es nichts zu fragen (PID 0 – die Engine lässt es durch). Eingehendes UDP bewertet die Engine nicht.</summary>
+    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming, int remembered = 0, long time = 0) =>
+        Info(!incoming ? _ports.Find(tcp, !remote.IsV4, localPort, remote, remotePort, remembered, time) : tcp ? ListenerOf(localPort, !remote.IsV4) : 0);
+
+    public long PortVersion(bool tcp, bool v6, ushort localPort, long time) => _ports.Version(tcp, v6, localPort, time);
 
     /// <summary>PID 0 heißt „unbekannt“ und darf nicht als Windows-Kern durchgehen.</summary>
     private ProcessInfo Info(int pid) => pid != 0 && PathOf(pid) is { } path ? new ProcessInfo(pid, path, ServiceFor(pid, path)) : new ProcessInfo(pid, "");
@@ -943,14 +885,16 @@ internal sealed unsafe class FilterService : IProcessLookup, IDisposable
         }
     }
 
-    private string? PathOf(int pid)
+    /// <summary>Pfad eines Prozesses, bei einem gerade beendeten der zuletzt gesehene. Windows vergibt Prozessnummern neu, deshalb wird jedes Mal
+    /// gefragt; nur für die Datenmengen (<paramref name="recent"/>) genügt der Stand der letzten Sekunden.</summary>
+    private string? PathOf(int pid, bool recent = false)
     {
         var now = Environment.TickCount64;
-        if (_paths.TryGetValue(pid, out var c) && now - c.Tick < 10_000) return c.Path;
-        var path = Native.PathOfProcess(pid);
-        if (path == null) return null;
-        _paths[pid] = (path, now);
+        var last = _paths.TryGetValue(pid, out var c) && now - c.Tick < 10_000 ? c.Path : null;
+        if (recent && last != null) return last;
+        if (Native.PathOfProcess(pid) is not { } path) return last;
         if (_paths.Count > 4000) _paths.Clear();
+        _paths[pid] = (path, now);
         return path;
     }
 

@@ -156,7 +156,9 @@ gilt also wieder das Verbot – auch nach erneuter Aktualisierung, bis du die Au
 - Nicht gefiltert: ICMP, Verkehr am eigenen Rechner (Loopback), eingehendes UDP sowie eingehende Verbindungen auf Ports, auf denen kein
   Programm lauscht (Portscans, Weiterleitungen an virtuelle Maschinen) – darüber entscheidet die Windows-Firewall.
 - Das Programm zu einer Verbindung ermittelt SnitchBox über den lokalen Port (Socket-Ereignisse, Port-Tabellen von Windows). Gegen
-  Schadsoftware, die schon als derselbe Benutzer läuft und Ports gezielt neu belegt, ist das kein vollständiger Schutz.
+  Schadsoftware, die schon als derselbe Benutzer läuft und Ports gezielt neu belegt, ist das kein vollständiger Schutz. Teilen sich zwei
+  Programme einen UDP-Port (etwa 5353) und sprechen sie mit derselben Gegenstelle, lassen sie sich nicht unterscheiden.
+- SnitchBox prüft und zählt jedes Paket. Sehr schnelle Netze bremst das: In einer Test-VM liefen damit rund 1,5 GBit/s durch.
 - SnitchBox läuft mit Administratorrechten, aber in der Umgebung des Benutzers. Manche Umgebungsvariablen lassen die .NET-Laufzeit
   fremden Code laden (Profiler `CORECLR_*`/`COR_*`, `DOTNET_DiagnosticPorts`, `DOTNET_ADDITIONAL_DEPS` …), und jedes Programm darf sie setzen.
   Deshalb starten Startmenü, Desktop-Verknüpfung und Autostart `SnitchBoxStart.exe`: einen kleinen nativen Starter ohne .NET, der alle

@@ -52,7 +52,7 @@ internal sealed class Stage : IProcessLookup
     private static void Set(string property, object value) =>
         typeof(App).GetProperty(property, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!.SetValue(null, value);
 
-    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming) =>
+    public ProcessInfo Find(bool tcp, ushort localPort, IpKey remote, ushort remotePort, bool incoming, int remembered = 0, long time = 0) =>
         _ports.TryGetValue((tcp, localPort), out var p) ? p : new ProcessInfo(0, "");
     public bool IsAlive(int pid) => false;
 

@@ -78,6 +78,44 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- Zeile einer Auswahlliste: die Vorlage des Systems (Windows 11, .NET 10), nur mit durchsichtiger statt ganz ohne Fläche. Ohne Fläche
+         nimmt eine Zeile, die nicht hervorgehoben ist, Klicks nur auf ihrem Inhalt an, am Rand und neben dem Farbpunkt gehen sie ins Leere. -->
+    <Style TargetType="ComboBoxItem">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ComboBoxForeground}"/>
+        <Setter Property="Margin" Value="3,2,3,0"/>
+        <Setter Property="Padding" Value="10,8,8,8"/>
+        <Setter Property="Border.CornerRadius" Value="{DynamicResource ControlCornerRadius}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Bd" Margin="{TemplateBinding Margin}" CornerRadius="{TemplateBinding Border.CornerRadius}" SnapsToDevicePixels="True">
+                            <Grid>
+                                <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                                <Rectangle x:Name="Pill" Width="3" Height="16" RadiusX="2" RadiusY="2" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                           Fill="{DynamicResource ComboBoxItemPillFillBrush}" Visibility="Collapsed"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ComboBoxItemBackgroundSelected}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="Content" Property="TextElement.Foreground" Value="{DynamicResource ComboBoxItemForegroundSelected}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource ComboBoxForegroundDisabled}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <!-- Symbol vor dem Namen eines Bereichs (Symbolschrift von Windows 11, ersatzweise die von Windows 10). -->
     <Style x:Key="NavIcon" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>

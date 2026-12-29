@@ -20,6 +20,7 @@ public partial class RuleEditorWindow : Window
     internal RuleEditorWindow(Rule rule, bool isNew)
     {
         InitializeComponent();
+        Ui.SpareScrollBar(ContentPage);
         // Nie höher als der Bildschirm des Hauptfensters (geringe Auflösung): die Felder rollen, die Knöpfe bleiben sichtbar.
         SourceInitialized += (_, _) => ScreenFit.LimitDialog(this, Owner);
         _source = rule;
@@ -75,6 +76,7 @@ public partial class RuleEditorWindow : Window
             RemoteKind.Hosts => Loc.T("Hostnamen", "Hostnames"),
             _ => "",
         };
+        System.Windows.Automation.AutomationProperties.SetName(TargetsBox, TargetsLabel.Text); // für Vorleseprogramme
         TargetsBox.ToolTip = kind == RemoteKind.Addresses
             ? Loc.T("Zum Beispiel 203.0.113.7, 10.0.0.0/8 oder 192.168.1.1-192.168.1.50; mehrere durch Komma trennen", "For example 203.0.113.7, 10.0.0.0/8 or 192.168.1.1-192.168.1.50; separate several with commas")
             : Loc.T("Mehrere Einträge durch Komma trennen", "Separate several entries with commas");

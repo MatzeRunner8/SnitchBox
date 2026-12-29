@@ -53,6 +53,7 @@ public partial class AlertWindow : Window
     internal AlertWindow(PendingAlert alert, int waiting)
     {
         InitializeComponent();
+        Ui.SpareScrollBar(ContentPage);
         Alert = alert;
         var c = alert.Connection;
         Title = Loc.T("Verbindungswarnung – ", "Connection Alert – ") + "SnitchBox";

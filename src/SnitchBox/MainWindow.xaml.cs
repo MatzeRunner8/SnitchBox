@@ -42,6 +42,10 @@ internal static class Ui
 
     private const double ScrollBarSize = 14;
 
+    /// <summary>Windows 11 legt die Rollleiste über den Inhalt. Solange es etwas zu rollen gibt, lässt er ihr deshalb Platz.</summary>
+    public static void SpareScrollBar(ScrollViewer page) =>
+        page.ScrollChanged += (_, _) => page.Padding = new Thickness(0, 0, page.ScrollableHeight > 0 ? ScrollBarSize : 0, 0);
+
     /// <summary>Der Inhalt füllt die Seite. Ist sie niedriger als <paramref name="minimum"/> (kleiner Bildschirm), rollt sie als Ganzes, statt
     /// Teile abzuschneiden. Mit <paramref name="fixedHeight"/> bekommt der Inhalt eine feste Höhe – nötig für lange Listen, die sonst jede Zeile
     /// auf einmal aufbauten.</summary>
@@ -54,8 +58,7 @@ internal static class Ui
             if (fixedHeight) content.Height = height;
             else content.MinHeight = height;
         };
-        // Platz für die Rollleiste der Seite, sonst läge sie auf der Rollleiste der Liste darin.
-        page.ScrollChanged += (_, _) => page.Padding = new Thickness(0, 0, page.ScrollableHeight > 0 ? ScrollBarSize : 0, 0);
+        SpareScrollBar(page); // sonst läge sie auf der Rollleiste der Liste darin
         page.PreviewMouseWheel += (_, e) =>
         {
             // Eine Liste verschluckt das Mausrad auch dann, wenn sie selbst nichts zu rollen hat; dann rollt die Seite.
@@ -204,12 +207,17 @@ internal static class Ui
     };
 }
 
-/// <summary>Eintrag der Modus-Auswahl in der Kopfzeile.</summary>
-internal sealed record ModeItem(string Title, Brush Brush);
+/// <summary>Eintrag der Modus-Auswahl in der Kopfzeile. <see cref="ToString"/> liefert hier und bei den Zeilen der Listen den Namen, den
+/// Vorleseprogramme nennen und nach dem Windows beim Tippen eines Buchstabens sucht – sonst wäre es der Name der Klasse.</summary>
+internal sealed record ModeItem(string Title, Brush Brush)
+{
+    public override string ToString() => Title;
+}
 
 /// <summary>Zeile der Regelliste.</summary>
 internal sealed class RuleRow(Rule rule)
 {
+    public override string ToString() => ProcessName + ": " + Description;
     public Rule Rule { get; } = rule;
     /// <summary>Überschrift der Gruppe (KI, Browser, Windows …); leer, wenn nicht gruppiert wird.</summary>
     public string Group { get; init; } = "";
@@ -239,6 +247,7 @@ internal sealed class RuleRow(Rule rule)
 /// <summary>Zeile der Programmliste im Netzwerkmonitor; Path == null steht für „Alle Programme“.</summary>
 internal sealed class ProcessRow : INotifyPropertyChanged
 {
+    public override string ToString() => Name;
     private string _summary = "", _down = "", _up = "";
     private Brush _state = Ui.None;
 
@@ -264,6 +273,7 @@ internal sealed class ProcessRow : INotifyPropertyChanged
 
 internal sealed class ConnectionRow(ConnectionRecord record) : INotifyPropertyChanged
 {
+    public override string ToString() => $"{Process}: {Host}, {PortText}, {StateText}";
     /// <summary>Datenmenge dieser Gegenstelle (die aktuelle Rate steht im Tooltip, sonst würde die Spalte zu breit); leer, solange
     /// nichts gezählt wurde.</summary>
     public string VolumeText => Record.Down == 0 && Record.Up == 0 ? "" : $"↓{Ui.Size(Record.Down)} ↑{Ui.Size(Record.Up)}";
@@ -306,6 +316,7 @@ internal sealed class ConnectionRow(ConnectionRecord record) : INotifyPropertyCh
 
 internal sealed class BlocklistRow(Blocklist list) : INotifyPropertyChanged
 {
+    public override string ToString() => Name;
     public event PropertyChangedEventHandler? PropertyChanged;
     private string? _shown;
 
@@ -1626,6 +1637,7 @@ public partial class MainWindow : Window
         {
             var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
             line.Children.Add(new TextBlock { Text = label, ToolTip = tooltip, Width = 330, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            System.Windows.Automation.AutomationProperties.SetName(combo, label);
             line.Children.Add(combo);
             return line;
         }

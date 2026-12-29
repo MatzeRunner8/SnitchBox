@@ -155,7 +155,9 @@ usually the denial applies again – also after updating once more, until you sa
 - Not filtered: ICMP, traffic on the local machine (loopback), incoming UDP, and incoming connections to ports no program
   listens on (port scans, forwarding to virtual machines) – the Windows Firewall decides about those.
 - SnitchBox determines the program behind a connection via the local port (socket events, Windows port tables). Against
-  malware that already runs as the same user and deliberately re-binds ports, this is not complete protection.
+  malware that already runs as the same user and deliberately re-binds ports, this is not complete protection. If two programs share a
+  UDP port (such as 5353) and talk to the same remote, they cannot be told apart.
+- SnitchBox checks and counts every packet. That slows down very fast networks: in a test VM about 1.5 Gbit/s went through with it.
 - SnitchBox runs with administrator rights, but in the user’s environment. Some environment variables make the .NET runtime load
   foreign code (profilers `CORECLR_*`/`COR_*`, `DOTNET_DiagnosticPorts`, `DOTNET_ADDITIONAL_DEPS` …), and any program may set them.
   That is why Start menu, desktop shortcut and autostart start `SnitchBoxStart.exe`, a small native starter without .NET that removes all

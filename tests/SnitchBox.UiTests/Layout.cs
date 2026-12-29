@@ -35,6 +35,16 @@ internal static class Layout
                 if (both.IsEmpty || both.Width < 3 || both.Height < 3 || a.Element.IsAncestorOf(b.Element) || b.Element.IsAncestorOf(a.Element)) continue;
                 found.Add($"überlappen sich ({both.Width:0}×{both.Height:0}): {Name(a.Element)} / {Name(b.Element)}");
             }
+        // Windows 11 legt die Rollleiste über den Inhalt: Darunter darf kein Bedienelement geraten (Spaltenköpfe rollen waagerecht darunter durch).
+        foreach (var bar in Stage.All<ScrollBar>(root).Where(b => b.IsVisible && b.ActualWidth > 0 && b.ActualHeight > 0))
+        {
+            var at = bar.TransformToAncestor(root).TransformBounds(new Rect(bar.RenderSize));
+            foreach (var l in leaves.Where(l => l.Element is (ButtonBase and not GridViewColumnHeader) or ComboBox or TextBoxBase && !l.Real.IsEmpty && !l.Element.IsAncestorOf(bar)))
+            {
+                var both = Rect.Intersect(at, l.Real);
+                if (!both.IsEmpty && both.Width >= 3 && both.Height >= 3) found.Add($"unter der Rollleiste ({both.Width:0}×{both.Height:0}): {Name(l.Element)}");
+            }
+        }
         return found.Distinct().ToList();
     }
 

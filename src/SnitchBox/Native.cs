@@ -23,12 +23,18 @@ internal struct WinDivertAddress
     [FieldOffset(16)] public uint IfIdx;
     [FieldOffset(20)] public uint SubIfIdx;
     // Socket-Schicht (EndpointId, ParentEndpointId, ProcessId, LocalAddr[4], RemoteAddr[4], LocalPort, RemotePort, Protocol)
+    [FieldOffset(16)] public ulong EndpointId;
+    [FieldOffset(24)] public ulong ParentEndpointId;
     [FieldOffset(32)] public uint ProcessId;
     // LocalAddr[4] (UINT32, Host-Reihenfolge, niedrigstes Wort zuerst; IPv4 als ::ffff:a.b.c.d, also [0] = IPv4, [1] = 0xFFFF)
     [FieldOffset(36)] public uint LocalAddr0;
     [FieldOffset(40)] public uint LocalAddr1;
     [FieldOffset(44)] public uint LocalAddr2;
     [FieldOffset(48)] public uint LocalAddr3;
+    [FieldOffset(52)] public uint RemoteAddr0;
+    [FieldOffset(56)] public uint RemoteAddr1;
+    [FieldOffset(60)] public uint RemoteAddr2;
+    [FieldOffset(64)] public uint RemoteAddr3;
     [FieldOffset(68)] public ushort LocalPort;
     [FieldOffset(70)] public ushort RemotePort;
     [FieldOffset(72)] public byte Protocol;
@@ -41,6 +47,34 @@ internal struct WinDivertAddress
                                            && (IPv6 ? LocalAddr1 == 0 : LocalAddr1 is 0 or 0xFFFF or 0xFFFF0000);
     public readonly bool IPv6 => (Flags & IPv6Bit) != 0;
     public readonly int Event => (int)(Flags >> 8 & 0xFF);
+
+    private readonly IpKey Address(uint a0, uint a1, uint a2, uint a3) =>
+        IPv6 ? new IpKey((ulong)a3 << 32 | a2, (ulong)a1 << 32 | a0) : new IpKey(0, 0x0000FFFF00000000UL | a0);
+
+    /// <summary>Das Ereignis der Socket-Schicht; null, wenn es für die Zuordnung der Ports nicht zählt (weder TCP noch UDP). Ob der Socket an
+    /// 127.x hängt, zeigt die lokale Adresse: Das Kennzeichen des Treibers fehlt beim Schließen.</summary>
+    public readonly SocketEvent? ToSocketEvent()
+    {
+        if (Protocol is not (6 or 17) || LocalPort == 0) return null;
+        SocketEventKind? kind = Event switch
+        {
+            WinDivert.EventBind => SocketEventKind.Bind,
+            WinDivert.EventConnect => SocketEventKind.Connect,
+            WinDivert.EventListen => SocketEventKind.Listen,
+            WinDivert.EventAccept => SocketEventKind.Accept,
+            WinDivert.EventClose => SocketEventKind.Close,
+            _ => null,
+        };
+        return kind is not { } k ? null : new SocketEvent(k, Protocol == 6, IPv6, LocalPort, (int)ProcessId, EndpointId, ParentEndpointId,
+            Address(RemoteAddr0, RemoteAddr1, RemoteAddr2, RemoteAddr3), RemotePort, Address(LocalAddr0, LocalAddr1, LocalAddr2, LocalAddr3).IsLoopback, Timestamp);
+    }
+}
+
+/// <summary>Die Port-Tabellen von Windows für <see cref="PortOwners"/>.</summary>
+internal sealed class WindowsPortTable : IPortTable
+{
+    public Dictionary<ushort, List<int>> Udp(bool v6) => Native.UdpOwners(v6);
+    public int Tcp(bool v6, ushort port, IpKey remote, ushort remotePort) => Native.TcpOwner(v6, port, remote, remotePort);
 }
 
 internal static unsafe class WinDivert
@@ -213,60 +247,50 @@ internal static unsafe class Native
 
     private static ushort Port(byte[] t, int offset) => (ushort)(t[offset] << 8 | t[offset + 1]);
 
-    /// <summary>Besitzer eines lokalen Ports laut Windows. Bei TCP mit bekannter Gegenstelle zählt nur die Zeile mit genau
-    /// dieser Zieladresse und diesem Zielport – eine andere Verbindung über denselben lokalen Port gehört womöglich einem
-    /// anderen Programm. Zeilen ohne Besitzer (TIME_WAIT) zählen nicht. 0 = nicht gefunden.</summary>
-    public static int OwnerOfPort(bool tcp, ushort localPort, IpKey? remote, ushort remotePort)
+    /// <summary>Zeilen einer Port-Tabelle, die zu Sockets nach außen gehören (nicht nur auf 127.x oder ::1) und einen Besitzer haben (TIME_WAIT hat
+    /// keinen). Aufbau: TCPv4 24 Byte (lokale Adresse 4, Port 8, Zieladresse 12, Zielport 16, PID 20), TCPv6 56 (0, 20, 24, 44, 52),
+    /// UDPv4 12 (0, 4, PID 8), UDPv6 28 (0, 20, PID 24). Ein Socket für IPv4 und IPv6 steht in beiden Tabellen.</summary>
+    private static IEnumerable<(ushort Port, int Pid, int Offset)> Rows(byte[]? t, bool tcp, bool v6)
     {
-        var fallback = 0;
-        foreach (var family in new[] { AfInet, AfInet6 })
+        if (t == null) yield break;
+        var n = BitConverter.ToInt32(t, 0);
+        var (row, address, port, pid) = tcp ? (v6 ? (56, 0, 20, 52) : (24, 4, 8, 20)) : (v6 ? (28, 0, 20, 24) : (12, 0, 4, 8));
+        for (var i = 0; i < n; i++)
         {
-            var t = Table(tcp, family);
-            if (t == null) continue;
-            var n = BitConverter.ToInt32(t, 0);
-            var v6 = family == AfInet6;
-            // Zeilen: TCPv4 24 Byte (Port 8, Zieladresse 12, Zielport 16, PID 20), TCPv6 56 (Port 20, Zieladresse 24, Zielport 44, PID 52),
-            // UDPv4 12 (Port 4, PID 8), UDPv6 28 (Port 20, PID 24)
-            var (row, lp, ra, rp, pid) = tcp ? (v6 ? (56, 20, 24, 44, 52) : (24, 8, 12, 16, 20)) : (v6 ? (28, 20, -1, -1, 24) : (12, 4, -1, -1, 8));
-            for (var i = 0; i < n; i++)
-            {
-                var o = 4 + i * row;
-                if (o + row > t.Length) break;
-                if (Port(t, o + lp) != localPort) continue;
-                var owner = BitConverter.ToInt32(t, o + pid);
-                if (owner == 0) continue;
-                if (rp < 0) return owner; // UDP: nur der lokale Port zählt
-                if (Port(t, o + rp) == remotePort)
-                {
-                    if (remote is not { } r) return owner;
-                    var address = v6 ? IpKey.FromV6(t.AsSpan(o + ra, 16)) : IpKey.FromV4(t.AsSpan(o + ra, 4));
-                    if (address == r) return owner;
-                }
-                if (remote == null && fallback == 0) fallback = owner;
-            }
+            var o = 4 + i * row;
+            if (o + row > t.Length) yield break;
+            var owner = BitConverter.ToInt32(t, o + pid);
+            if (owner != 0 && !Address(t, o + address, v6).IsLoopback) yield return (Port(t, o + port), owner, o);
         }
-        return fallback;
     }
 
-    /// <summary>Alle lokalen Ports mit ihrem Besitzer (IPv4 und IPv6), für die Zuordnung der Datenmengen.</summary>
-    public static Dictionary<ushort, int> PortOwners(bool tcp)
+    private static IpKey Address(byte[] t, int offset, bool v6) => v6 ? IpKey.FromV6(t.AsSpan(offset, 16)) : IpKey.FromV4(t.AsSpan(offset, 4));
+
+    public static Dictionary<ushort, List<int>> UdpOwners(bool v6)
     {
-        var result = new Dictionary<ushort, int>();
-        foreach (var family in new[] { AfInet, AfInet6 })
-        {
-            var t = Table(tcp, family);
-            if (t == null) continue;
-            var n = BitConverter.ToInt32(t, 0);
-            var v6 = family == AfInet6;
-            var (row, lp, pid) = tcp ? (v6 ? (56, 20, 52) : (24, 8, 20)) : (v6 ? (28, 20, 24) : (12, 4, 8));
-            for (var i = 0; i < n; i++)
-            {
-                var o = 4 + i * row;
-                if (o + row > t.Length) break;
-                var owner = BitConverter.ToInt32(t, o + pid);
-                if (owner != 0) result[Port(t, o + lp)] = owner;
-            }
-        }
+        var result = new Dictionary<ushort, List<int>>();
+        foreach (var (port, pid, _) in Rows(Table(false, v6 ? AfInet6 : AfInet), false, v6))
+            if (!result.TryGetValue(port, out var pids)) result[port] = [pid];
+            else if (!pids.Contains(pid)) pids.Add(pid);
+        return result;
+    }
+
+    /// <summary>Nur die Zeile mit genau dieser Gegenstelle zählt – eine andere Verbindung über denselben lokalen Port gehört womöglich einem
+    /// anderen Programm.</summary>
+    public static int TcpOwner(bool v6, ushort localPort, IpKey remote, ushort remotePort)
+    {
+        var t = Table(true, v6 ? AfInet6 : AfInet);
+        foreach (var (port, pid, o) in Rows(t, true, v6))
+            if (port == localPort && Port(t!, o + (v6 ? 44 : 16)) == remotePort && Address(t!, o + (v6 ? 24 : 12), v6) == remote) return pid;
+        return 0;
+    }
+
+    /// <summary>Alle lokalen Ports mit ihrem Besitzer, für die Zuordnung der Datenmengen.</summary>
+    public static Dictionary<(bool V6, ushort Port), int> PortTable(bool tcp)
+    {
+        var result = new Dictionary<(bool, ushort), int>();
+        foreach (var v6 in new[] { false, true })
+            foreach (var (port, pid, _) in Rows(Table(tcp, v6 ? AfInet6 : AfInet), tcp, v6)) result[(v6, port)] = pid;
         return result;
     }
 

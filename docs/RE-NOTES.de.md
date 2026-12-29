@@ -844,7 +844,49 @@ Korrektur, Tests und Grenzen: docs/PRUEFBERICHT-FEHLERBEHEBUNG.md.
   der Installation) und 650 Prüfungen der Oberfläche (tests/SnitchBox.UiTests: echte Fenster auf einem unsichtbaren Desktop, ohne Treiber und mit
   eigenem Datenordner; 12 Sprachen, hell und dunkel, vier Fenstergrößen). build-windows.ps1 führt beide aus. 41 neue Texte in allen Sprachen.
 
+## Build 53 – Funde aus der Test-VM
+Build 52 lief in einer Hyper-V-VM mit echtem Treiber, einer zweiten VM als Gegenstelle und Build 51 zum Vergleich. Ergebnisse und Messwerte:
+docs/PRUEFBERICHT-FEHLERBEHEBUNG.md, „Prüfung in der Test-VM“.
+- **Urteil gehört zu Port und Programm:** FlowKey kennt nur Port und Gegenstelle. Übernahm ein anderes Programm denselben lokalen Port, solange das
+  Urteil gemerkt war (TCP 30 s, UDP 120 s, mit jedem Paket verlängert), galt es für das neue mit – ein verbotenes kam durch. Flow und wartende
+  Nachfrage tragen jetzt ihren Besitzer (PortOwner). IProcessLookup.PortVersion ändert sich, sobald der Port den Besitzer gewechselt haben kann;
+  erst dann sucht FirewallEngine.StillOwned ihn neu. Gibt eine Nachfrage ihren Port ab, bleibt sie offen, der neue Versuch wird aber für sich
+  beurteilt (Abandon).
+- **Wem ein Port gehört (Ports.cs):** IPv4 und IPv6 sind getrennte Ports, und UDP-Ports können sich mehrere Programme teilen. Es zählt, wer sich mit
+  der Gegenstelle verbunden hat; das meldet der Treiber auch für UDP. Pakete und Ereignisse kommen über getrennte Handles an, mal das eine, mal das
+  andere zuerst. Beide tragen Zeitstempel derselben Uhr, und ein Paket entsteht nie vor dem Verbinden und nie nach dem Schließen seines Sockets.
+  Gefragt wird deshalb immer nach dem Zeitpunkt des Pakets. Der erste Anlauf ordnete Pakete der Reihe nach den Ereignissen zu und verrutschte mit
+  dem echten Treiber dauerhaft um ein Programm.
+- **Was die Ereignisse nicht sagen:** Sockets von vor dem Filterstart meldet der Treiber nicht nach, sie stehen nur in der Port-Tabelle. Wessen
+  Verbindungen alle vermerkt sind, der scheidet als Absender aus, sonst entscheidet die Tabelle. Widersprechen sich Tabelle und Ereignisse, ist
+  eines unterwegs: Die Suche wartet höchstens 15 ms und insgesamt höchstens ein Zehntel der Zeit. Kommt keines, bleibt es beim gemerkten Programm,
+  wenn es noch am Port ist; hält ihn niemand, wird die Tabelle noch einmal gelesen. Hinken die Ereignisse mehr als 100 ms hinterher, hat die Tabelle
+  Vorrang; ausgewertet werden sie trotzdem, der Reihe nach. Neu anfangen muss die Zuordnung nur, wenn der Treiber Ereignisse verworfen haben kann.
+- **Geteilter UDP-Port:** „Verbunden“ meldet Windows je Gegenstelle nur einmal. Wird ein Urteil hinfällig (Regeln geändert, zwei Minuten Stille),
+  sucht die Engine deshalb mit dem Programm weiter, für das es gefällt wurde; solange es den Port hält, bleibt es der Absender. Je Port sind 32
+  Verbindungen vermerkt. Wer mehr hat, verdrängt nur seine eigenen und gilt bei unbekannten Gegenstellen als wahrscheinlichster Absender.
+- **Gemessene Socket-Ereignisse (Windows 11 26300, WinDivert 2.2.2):** UDP: BIND, dann je neuer Gegenstelle ein CONNECT mit demselben Endpunkt und
+  beim Schließen zwei CLOSE. Jedes Paket, das WinDivert wieder einspeist, erscheint noch einmal als CONNECT mit PID 4 und fremdem Endpunkt; das ist
+  kein Besitzer. Ein Socket für beide Adressfamilien meldet BIND für IPv4 und IPv6 mit derselben Nummer. TCP: BIND, CONNECT mit eigenem Endpunkt
+  (der gebundene Socket steht als ParentEndpoint dabei), je ein CLOSE. Ein Lauscher für beide Familien meldet LISTEN nur für IPv6. Blockiert ein
+  anderer Filter die Verbindung, etwa die Windows-Firewall, kommt zu ihr nie ein CLOSE: ausgehend nur das des Sockets, eingehend nach dem ACCEPT gar
+  keines. TCP-Verbindungen zählen deshalb zu ihrem Socket, sonst blieben Einträge für immer liegen. Ein gescheitertes Binden meldet der Treiber
+  nicht.
+- **Test dazu:** FakeWindows.cs stellt Sockets, Port-Tabellen und Ereignisse nach. Zwei Zufallstests prüfen zufällige Abläufe, jedes Paket gegen den
+  wahren Absender: „Sockets: Zufall“ mit geteilten Ports, „Zufall mit Rückstand und Regeländerungen“ mit verspäteten oder fehlenden Ereignissen. Für
+  längere Läufe genügt es, dort die Startwerte zu ändern.
+- **Starter:** Die Quelle ist UTF-8 ohne BOM; ohne `/utf-8` las der Compiler sie als Windows-1252 und zerstörte das „ß“ der Meldung. Ein
+  static_assert verhindert die Wiederholung. Fehlt SnitchBox.exe (abgebrochenes Setup), nennt die Meldung jetzt den nächsten Schritt.
+- **Setup:** Scheitert die erste Installation, verschwindet auch der dafür angelegte Programmordner (FileSwap.Discard löscht ihn nur, wenn er leer
+  ist).
+- **Zähler:** Endet sein Treiber-Handle unerwartet, steht das im Protokoll (bisher blieben nur die Datenmengen stehen).
+- **Vorlesehilfen:** Listenzeilen haben ein ToString(), Bereiche, Auswahl- und Textfelder einen AutomationProperties.Name.
+- **Kleine Bildschirme:** Regeleditor und Warnfenster lassen der Bildlaufleiste Platz (Ui.SpareScrollBar), Windows 11 legt sie sonst über den
+  Inhalt.
+- **Klapplisten:** Die Vorlage von Windows 11 hat neben dem Text eines Eintrags keine Fläche, Klicks dort gingen ins Leere. Styles.xaml ergänzt sie.
+
 ## Offen
+- Der Zähler liest jedes Paket mit und begrenzt so den Durchsatz (Test-VM: rund 1,5 GBit/s, ohne ihn rund 4). Zu prüfen: Datenmengen anders zählen.
 - SNI-Auswertung bei DoH; DoH/DoT-Server erkennen (verschlüsseltes DNS umgeht Hostnamen und Blocklisten).
 - Namen aus dem TLS-Handshake (SNI) als Auswahl unter den DNS-Namen einer Adresse, damit gemeinsame Adressen eindeutig werden (Build 47).
 - Bewusst nicht umgesetzt (Entscheidung des Nutzers): Schutz ohne laufendes SnitchBox (dauerhafte WFP-Filter beim Hochfahren).

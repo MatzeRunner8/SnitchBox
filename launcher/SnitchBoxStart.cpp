@@ -14,6 +14,10 @@
 #include <windows.h>
 #include <wchar.h>
 
+// Die Quelltexte sind UTF-8 ohne BOM. Ohne den Schalter /utf-8 (build-launcher.cmd) läse der Compiler sie in der Windows-Codepage, und die
+// Fehlermeldung unten hieße „lieÃŸ“ statt „ließ“ (so bis Build 52): dann lieber gar nicht erst übersetzen.
+static_assert(L'ß' == 0x00DF, "Mit /utf-8 uebersetzen");
+
 // COREHOST_: die älteren Namen der Host-Ablaufverfolgung (COREHOST_TRACE, COREHOST_TRACEFILE …), die der .NET-Host weiterhin liest –
 // über TRACEFILE ließe er das mit Administratorrechten laufende SnitchBox eine Datei an beliebiger Stelle anlegen.
 static const wchar_t* const Blocked[] = { L"CORECLR_", L"COR_", L"COMPLUS_", L"DOTNET_", L"COREHOST_" };
@@ -30,7 +34,11 @@ static void Fail(const wchar_t* german, const wchar_t* english, DWORD error, con
 {
     wchar_t text[2048];
     const bool de = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
-    _snwprintf_s(text, _TRUNCATE, L"%s (%s %lu)\n\n%s", de ? german : english, de ? L"Fehler" : L"error", error, path);
+    // Fehlt die Datei (etwa nach einem Stromausfall mitten in einer Aktualisierung), hilft nur das Setup.
+    const wchar_t* const advice = error != ERROR_FILE_NOT_FOUND ? L""
+        : de ? L"\n\nFühre das SnitchBox-Setup noch einmal aus. Bis dahin ist der Netzwerkfilter aus."
+             : L"\n\nRun the SnitchBox setup again. Until then the network filter is off.";
+    _snwprintf_s(text, _TRUNCATE, L"%s (%s %lu)\n\n%s%s", de ? german : english, de ? L"Fehler" : L"error", error, path, advice);
     MessageBoxW(nullptr, text, L"SnitchBox", MB_ICONERROR | MB_OK);
 }
 

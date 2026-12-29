@@ -25,7 +25,7 @@
             </Grid.ColumnDefinitions>
             <CheckBox x:Name="FilterSwitch" Content="{l:L de='Netzwerkfilter', en='Network Filter'}" VerticalAlignment="Center" Click="FilterSwitch_Click"/>
             <TextBlock Grid.Column="1" Text="{l:L de='Modus', en='Mode'}" VerticalAlignment="Center" Margin="22,0,8,0" Style="{StaticResource Dim}"/>
-            <ComboBox x:Name="ModeBox" Grid.Column="2" VerticalAlignment="Center" SelectionChanged="ModeBox_SelectionChanged">
+            <ComboBox x:Name="ModeBox" AutomationProperties.Name="{l:L de='Modus', en='Mode'}" Grid.Column="2" VerticalAlignment="Center" SelectionChanged="ModeBox_SelectionChanged">
                 <!-- Orange fragt nach, Grün erlaubt alles, Rot verbietet alles. -->
                 <ComboBox.ItemTemplate>
                     <DataTemplate>
@@ -37,7 +37,7 @@
                 </ComboBox.ItemTemplate>
             </ComboBox>
             <TextBlock Grid.Column="3" Text="{l:L de='Profil', en='Profile'}" VerticalAlignment="Center" Margin="22,0,8,0" Style="{StaticResource Dim}"/>
-            <ComboBox x:Name="ProfileBox" Grid.Column="4" VerticalAlignment="Center" SelectionChanged="ProfileBox_SelectionChanged">
+            <ComboBox x:Name="ProfileBox" AutomationProperties.Name="{l:L de='Profil', en='Profile'}" Grid.Column="4" VerticalAlignment="Center" SelectionChanged="ProfileBox_SelectionChanged">
                 <ComboBox.ItemTemplate>
                     <DataTemplate>
                         <TextBlock Text="{Binding}" Style="{StaticResource CellText}"/>
@@ -50,29 +50,29 @@
         </Grid>
         </Border>
 
-        <!-- Die vier Bereiche als Schaltflächen; die Reiter des TabControl selbst sind ausgeblendet. -->
+        <!-- Die vier Bereiche als Schaltflächen; die Reiter des TabControl selbst sind ausgeblendet. Der Name ist für Vorleseprogramme. -->
         <!-- Passt die Zeile nicht in ein schmales Fenster, wird sie als Ganzes etwas kleiner. -->
         <Viewbox DockPanel.Dock="Top" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,12">
         <StackPanel Orientation="Horizontal">
-            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="0" Checked="Nav_Checked" IsChecked="True">
+            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="0" Checked="Nav_Checked" AutomationProperties.Name="{l:L de='Regeln', en='Rules'}" IsChecked="True">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource NavIcon}" Text="&#xE8FD;"/>
                     <TextBlock Text="{l:L de='Regeln', en='Rules'}" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
-            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="1" Checked="Nav_Checked">
+            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="1" Checked="Nav_Checked" AutomationProperties.Name="{l:L de='Netzwerkmonitor', en='Network Monitor'}">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource NavIcon}" Text="&#xE774;"/>
                     <TextBlock Text="{l:L de='Netzwerkmonitor', en='Network Monitor'}" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
-            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="2" Checked="Nav_Checked">
+            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="2" Checked="Nav_Checked" AutomationProperties.Name="{l:L de='Blocklisten', en='Blocklists'}">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource NavIcon}" Text="&#xEA18;"/>
                     <TextBlock Text="{l:L de='Blocklisten', en='Blocklists'}" VerticalAlignment="Center"/>
                 </StackPanel>
             </RadioButton>
-            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="3" Checked="Nav_Checked">
+            <RadioButton Style="{StaticResource NavButton}" GroupName="nav" Tag="3" Checked="Nav_Checked" AutomationProperties.Name="{l:L de='Einstellungen', en='Settings'}">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource NavIcon}" Text="&#xE713;"/>
                     <TextBlock Text="{l:L de='Einstellungen', en='Settings'}" VerticalAlignment="Center"/>
@@ -103,8 +103,8 @@
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Exportieren …', en='Export…'}" Click="ExportRules_Click"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal">
-                            <ComboBox x:Name="RuleFilterBox" Width="190" Margin="0,0,8,0" SelectionChanged="RuleFilter_Changed"/>
-                            <TextBox x:Name="RuleSearchBox" Width="210" TextChanged="RuleFilter_Changed" ToolTip="{l:L de='Regeln durchsuchen', en='Search rules'}"/>
+                            <ComboBox x:Name="RuleFilterBox" AutomationProperties.Name="{l:L de='Regeln', en='Rules'}" Width="190" Margin="0,0,8,0" SelectionChanged="RuleFilter_Changed"/>
+                            <TextBox x:Name="RuleSearchBox" AutomationProperties.Name="{l:L de='Regeln durchsuchen', en='Search rules'}" Width="210" TextChanged="RuleFilter_Changed" ToolTip="{l:L de='Regeln durchsuchen', en='Search rules'}"/>
                         </StackPanel>
                     </l:SplitPanel>
                     <TextBlock x:Name="RulesInfo" DockPanel.Dock="Bottom" Margin="2,8,0,0" Style="{StaticResource Dim}"/>
@@ -118,7 +118,7 @@
                                 <GridViewColumn Header="{l:L de='Aktiv', en='On'}" Width="76">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="0"/>
+                                            <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="0" AutomationProperties.Name="{l:L de='Aktiv', en='On'}"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
@@ -333,7 +333,7 @@
                                 </Grid.ColumnDefinitions>
                                 <l:FreeWidth VerticalAlignment="Center">
                                 <Grid>
-                                    <TextBox x:Name="MonitorSearchBox" TextChanged="MonitorSearch_Changed" VerticalContentAlignment="Center"
+                                    <TextBox x:Name="MonitorSearchBox" AutomationProperties.Name="{l:L de='Suchen: Programm, Land, Port …', en='Search: program, country, port…'}" TextChanged="MonitorSearch_Changed" VerticalContentAlignment="Center"
                                              ToolTip="{l:L de='Durchsucht Programme, Gegenstellen, Adressen, Ports, Länder und Zustand; mehrere Wörter müssen alle passen.', en='Searches programs, remotes, addresses, ports, countries and state; several words must all match.'}"/>
                                     <TextBlock x:Name="MonitorSearchHint" IsHitTestVisible="False" Margin="12,0,8,0" VerticalAlignment="Center" Opacity="0.5"
                                                TextTrimming="CharacterEllipsis" Text="{l:L de='Suchen: Programm, Land, Port …', en='Search: program, country, port…'}"/>
@@ -375,7 +375,7 @@
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Jetzt aktualisieren', en='Update Now'}" Click="BlocklistUpdate_Click"/>
                             <Button Padding="12,5" Content="{l:L de='Entfernen', en='Remove'}" Click="BlocklistRemove_Click" Margin="0"/>
                         </StackPanel>
-                        <ComboBox x:Name="BlocklistUrlBox" IsEditable="True" ToolTip="{l:L de='Adresse einer Liste (.lsrules, hosts-Datei oder eine Domain je Zeile) eingeben oder einen Vorschlag wählen', en='Enter the address of a list (.lsrules, hosts file or one domain per line) or pick a suggestion'}"/>
+                        <ComboBox x:Name="BlocklistUrlBox" AutomationProperties.Name="{l:L de='Adresse', en='Address'}" IsEditable="True" ToolTip="{l:L de='Adresse einer Liste (.lsrules, hosts-Datei oder eine Domain je Zeile) eingeben oder einen Vorschlag wählen', en='Enter the address of a list (.lsrules, hosts file or one domain per line) or pick a suggestion'}"/>
                     </DockPanel>
                     <TextBlock x:Name="BlocklistInfo" DockPanel.Dock="Bottom" Margin="2,8,0,0" Style="{StaticResource Dim}" TextWrapping="Wrap"
                                Text="{l:L de='Eine Blockliste verbietet allen Programmen ausgehende Verbindungen zu den aufgeführten Domains samt Subdomains (Einträge aus hosts-Dateien nur genau so), auch hinter DNS-Aliasen. Vorrang haben nur Erlauben-Regeln für genau diesen Host, diese Domain oder Adresse oder mit hoher Priorität. Einem Programm „jede Verbindung“ zu erlauben, reicht dafür nicht. Der Netzwerkmonitor nennt das im Grund.', en='A blocklist denies all programs outgoing connections to the listed domains including subdomains (entries from hosts files only exactly), also behind DNS aliases. Only allow rules for exactly this host, domain or address or with high priority take precedence. Allowing a program “any connection” is not enough. The Network Monitor names that in the reason.'}"/>
@@ -388,7 +388,7 @@
                                 <GridViewColumn Header="{l:L de='Aktiv', en='On'}" Width="76">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="0"/>
+                                            <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MinWidth="0" AutomationProperties.Name="{l:L de='Aktiv', en='On'}"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
@@ -454,20 +454,20 @@
                                   ToolTip="{l:L de='Regelliste und Netzwerkmonitor zeigen die Programme in Gruppen mit Überschrift; ausgeblendet wird nichts.', en='The rule list and the Network Monitor show the programs in groups with headings; nothing is hidden.'}"/>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <TextBlock Text="{l:L de='Verlauf des Netzwerkmonitors aufheben', en='Keep the Network Monitor history'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <ComboBox x:Name="HistoryDaysBox" MinWidth="220" SelectionChanged="HistoryDays_Changed"/>
+                            <ComboBox x:Name="HistoryDaysBox" AutomationProperties.Name="{l:L de='Verlauf des Netzwerkmonitors aufheben', en='Keep the Network Monitor history'}" MinWidth="220" SelectionChanged="HistoryDays_Changed"/>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Text="{l:L de='Verbindungen und Datenmengen je Tag bleiben auch über einen Neustart erhalten (im Datenordner von SnitchBox, nur für Administratoren lesbar). „Verlauf leeren“ im Netzwerkmonitor löscht alles.', en='Connections and data volumes per day are kept across restarts (in the SnitchBox data folder, readable only by administrators). “Clear History” in the Network Monitor deletes everything.'}"/>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <TextBlock Text="{l:L de='Sprache', en='Language'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <ComboBox x:Name="LanguageBox" MinWidth="220" SelectionChanged="LanguageBox_SelectionChanged"/>
+                            <ComboBox x:Name="LanguageBox" AutomationProperties.Name="{l:L de='Sprache', en='Language'}" MinWidth="220" SelectionChanged="LanguageBox_SelectionChanged"/>
                         </StackPanel>
 
                         <TextBlock Style="{StaticResource Section}" Text="{l:L de='Profile', en='Profiles'}"/>
                         <TextBlock TextWrapping="Wrap" Style="{StaticResource Dim}" Margin="0,0,0,8"
                                    Text="{l:L de='Regeln können nur in einem bestimmten Profil gelten, etwa strengere unterwegs. Das aktive Profil wählst du oben oder im Menü des Symbols im Infobereich.', en='Rules can apply only in a certain profile, for example stricter ones on the road. Pick the active profile above or in the tray icon menu.'}"/>
                         <StackPanel Orientation="Horizontal">
-                            <TextBox x:Name="ProfileNameBox" Width="220" Margin="0,0,8,0"/>
+                            <TextBox x:Name="ProfileNameBox" AutomationProperties.Name="{l:L de='Profil anlegen', en='Add Profile'}" Width="220" Margin="0,0,8,0"/>
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Profil anlegen', en='Add Profile'}" Click="ProfileAdd_Click"/>
                             <Button Padding="12,5" Margin="0,0,6,0" Content="{l:L de='Aktives Profil löschen', en='Delete Active Profile'}" Click="ProfileDelete_Click"/>
                         </StackPanel>

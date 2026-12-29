@@ -1,6 +1,11 @@
 // Abläufe der App zum Prüfbericht über Build 51 (Nummern wie dort, V1–V7 = weitere Verbesserungen).
+using System.Buffers.Binary;
 using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Windows;
 using System.Windows.Controls;
@@ -359,6 +364,59 @@ internal static class AppTests
                 Dialogs.Expect(Dialogs.Cancel);
                 Check(App.LoadStore() == null, "„Abbrechen“ startet nicht mit Werkseinstellungen");
             }
+        });
+
+        yield return ("Sockets: Ereignisse des Treibers lesen", () =>
+        {
+            // Aufbau wie in windivert.h (WINDIVERT_ADDRESS mit WINDIVERT_DATA_SOCKET), die Werte wie in der Test-VM gemessen
+            static SocketEvent? Read(int kind, byte protocol, string local, ushort localPort, string remote, ushort remotePort, int pid = 8136, ulong parent = 0, bool loopback = false)
+            {
+                var b = new byte[80];
+                var v6 = local.Contains(':');
+                BinaryPrimitives.WriteInt64LittleEndian(b, 123456789);
+                BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(8), 3u | (uint)kind << 8 | 1u << 16 | 1u << 17 | (loopback ? 1u << 18 : 0) | (v6 ? 1u << 20 : 0));
+                BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(16), 0x1_0000_1064);
+                BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(24), parent);
+                BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(32), pid);
+                foreach (var (offset, text) in new[] { (36, local), (52, remote) })
+                {
+                    var address = IPAddress.Parse(text).MapToIPv6().GetAddressBytes(); // Wörter in Host-Reihenfolge, das niedrigste zuerst
+                    if (text == "0.0.0.0") Array.Clear(address, 10, 2);
+                    for (var i = 0; i < 4; i++) BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(offset + 4 * i), BinaryPrimitives.ReadUInt32BigEndian(address.AsSpan(12 - 4 * i)));
+                }
+                BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(68), localPort);
+                BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(70), remotePort);
+                b[72] = protocol;
+                return MemoryMarshal.Read<WinDivertAddress>(b).ToSocketEvent();
+            }
+            static IpKey Ip(string text) => IpKey.From(IPAddress.Parse(text));
+            Check(Marshal.SizeOf<WinDivertAddress>() == 80, "80 Byte");
+            Check(Read(4, 6, "10.77.0.2", 42108, "203.0.113.10", 7000, parent: 1060) == new SocketEvent(SocketEventKind.Connect, true, false, 42108, 8136, 0x1_0000_1064, 1060, Ip("203.0.113.10"), 7000, false, 123456789), "TCP über IPv4");
+            Check(Read(4, 17, "2001:db8:77::2", 42109, "2001:db8:1::10", 7001) == new SocketEvent(SocketEventKind.Connect, false, true, 42109, 8136, 0x1_0000_1064, 0, Ip("2001:db8:1::10"), 7001, false, 123456789), "UDP über IPv6");
+            foreach (var (kind, expected) in new[] { (3, SocketEventKind.Bind), (5, SocketEventKind.Listen), (6, SocketEventKind.Accept), (7, SocketEventKind.Close) })
+                Check(Read(kind, 17, "0.0.0.0", 5353, "0.0.0.0", 0) is { Tcp: false, V6: false, Port: 5353, Pid: 8136, Loopback: false } e && e.Kind == expected, $"{expected}");
+            Check(Read(7, 17, "127.0.0.1", 6000, "0.0.0.0", 0) is { Loopback: true } && Read(7, 17, "::1", 6000, "::", 0) is { Loopback: true }, "am eigenen Rechner – auch ohne Kennzeichen des Treibers");
+            Check(Read(3, 17, "::", 6000, "::", 0) is { V6: true, Loopback: false }, "[::] ist nach außen offen");
+            Check(Read(4, 1, "10.77.0.2", 1, "203.0.113.10", 0) == null && Read(3, 17, "0.0.0.0", 0, "0.0.0.0", 0) == null && Read(1, 17, "0.0.0.0", 5, "0.0.0.0", 0) == null, "anderes zählt nicht");
+        });
+
+        yield return ("Sockets: Port-Tabellen von Windows lesen", () =>
+        {
+            // Gegenprobe mit .NET; zwischen den Abfragen kann sich etwas ändern, deshalb davor und danach.
+            var table = new WindowsPortTable();
+            foreach (var v6 in new[] { false, true })
+            {
+                HashSet<ushort> Listed() => [.. IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Where(l => l.AddressFamily == (v6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork) && !IPAddress.IsLoopback(l.Address)).Select(l => (ushort)l.Port)];
+                var before = Listed();
+                var ours = table.Udp(v6);
+                var after = Listed();
+                Check(before.Intersect(after).All(ours.ContainsKey) && ours.Keys.All(p => before.Contains(p) || after.Contains(p)), $"UDP über {(v6 ? "IPv6" : "IPv4")}: dieselben Ports ({ours.Count}, .NET {before.Count})");
+                Check(ours.Values.All(pids => pids.Count > 0 && pids.All(pid => pid > 0) && pids.Distinct().Count() == pids.Count), "jeder mit Besitzer");
+            }
+            var open = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections().Where(c => c.State == TcpState.Established && !IPAddress.IsLoopback(c.RemoteEndPoint.Address)).ToList();
+            var found = open.Count(c => table.Tcp(c.RemoteEndPoint.AddressFamily == AddressFamily.InterNetworkV6, (ushort)c.LocalEndPoint.Port, IpKey.From(c.RemoteEndPoint.Address), (ushort)c.RemoteEndPoint.Port) > 0);
+            Check(found * 2 >= open.Count, $"TCP: {found} von {open.Count} Verbindungen haben einen Besitzer");
+            Check(open.All(c => table.Tcp(c.RemoteEndPoint.AddressFamily == AddressFamily.InterNetworkV6, (ushort)c.LocalEndPoint.Port, IpKey.From(c.RemoteEndPoint.Address), 1) == 0), "eine andere Gegenstelle nicht");
         });
     }
 
