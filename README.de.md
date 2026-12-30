@@ -17,12 +17,12 @@ oder `SnitchBox.exe` (eine Datei, braucht die .NET Desktop Runtime 10). Beide br
 
 <table>
   <tr>
-    <td align="center" width="38%"><img src="docs/screenshots/de/alert.png" alt="Verbindungswarnung: Google Chrome möchte sich verbinden – Signatur von Windows geprüft, Geltungsbereich und Gültigkeit der Entscheidung"><br><sub>Rückfrage bei jeder neuen Verbindung, die Signatur des Programms prüft Windows</sub></td>
+    <td align="center" width="38%"><img src="docs/screenshots/de/alert.png" alt="Verbindungswarnung: Microsoft Edge möchte sich verbinden – Signatur von Windows geprüft, Geltungsbereich und Gültigkeit der Entscheidung"><br><sub>Rückfrage bei jeder neuen Verbindung, die Signatur des Programms prüft Windows</sub></td>
     <td align="center"><img src="docs/screenshots/de/world-map.png" alt="Netzwerkmonitor mit Live-Weltkarte: Gegenstellen je Land, gerade übertragende Verbindungen kräftig"><br><sub>Live-Weltkarte aller Gegenstellen je Land</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/de/rules.png" alt="Regelliste nach Art gruppiert: Browser und Windows-Programme, Verbote rot"><br><sub>Regeln nach Art gruppiert – Verbote in Rot</sub></td>
-    <td align="center"><img src="docs/screenshots/de/trace-route.png" alt="Wohin sendet Google Chrome? Alle Ziele mit Land, Hops und Datenmenge, Wege auf der Weltkarte"><br><sub>„Wohin sendet dieses Programm?“ – alle Ziele auf einmal verfolgt</sub></td>
+    <td align="center"><img src="docs/screenshots/de/trace-route.png" alt="Wohin sendet Microsoft Edge? Alle Ziele mit Land, Hops und Datenmenge, Wege auf der Weltkarte"><br><sub>„Wohin sendet dieses Programm?“ – alle Ziele auf einmal verfolgt</sub></td>
   </tr>
 </table>
 

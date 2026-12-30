@@ -17,12 +17,12 @@ or `SnitchBox.exe` (single file, requires the .NET Desktop Runtime 10). Both nee
 
 <table>
   <tr>
-    <td align="center" width="38%"><img src="docs/screenshots/en/alert.png" alt="Alert window: Google Chrome wants to connect – signature checked by Windows, scope and lifetime of the decision"><br><sub>Alert for every new connection, with the program’s signature checked by Windows</sub></td>
+    <td align="center" width="38%"><img src="docs/screenshots/en/alert.png" alt="Alert window: Microsoft Edge wants to connect – signature checked by Windows, scope and lifetime of the decision"><br><sub>Alert for every new connection, with the program’s signature checked by Windows</sub></td>
     <td align="center"><img src="docs/screenshots/en/world-map.png" alt="Network Monitor with the live world map: remotes per country, transferring connections drawn bold"><br><sub>Live world map of all remotes per country</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/en/rules.png" alt="Rule list grouped by type: browsers and Windows programs, denied rules in red"><br><sub>Rules grouped by type – denied ones in red</sub></td>
-    <td align="center"><img src="docs/screenshots/en/trace-route.png" alt="Where does Google Chrome send to? All destinations with country, hops and data volume, routes on the world map"><br><sub>“Where does this program send to?” – all destinations traced at once</sub></td>
+    <td align="center"><img src="docs/screenshots/en/trace-route.png" alt="Where does Microsoft Edge send to? All destinations with country, hops and data volume, routes on the world map"><br><sub>“Where does this program send to?” – all destinations traced at once</sub></td>
   </tr>
 </table>
 
